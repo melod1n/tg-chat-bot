@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import {StoredMessage} from "../model/stored-message";
 import {Message} from "typescript-telegram-bot-api";
 import {extractTextMessage, getPhotoMaxSize, isStoredMessage} from "../util/utils";
@@ -5,8 +6,17 @@ import {messageDao} from "../index";
 import {KeyedAsyncLock} from "../util/async-lock";
 import {setLruMapValue} from "../util/lru-map";
 import {createStoredImageAttachment} from "./stored-attachment-utils";
+import {StoredAttachment} from "../model/stored-attachment";
 
 const MESSAGE_CACHE_MAX_ENTRIES = 10_000;
+
+function hasExistingGeneratedImageAttachment(attachments: StoredAttachment[] | null | undefined): boolean {
+    return attachments?.some(attachment => attachment.kind === "image"
+        && attachment.scope === "bot_output"
+        && attachment.artifactKind === "generated_file"
+        && !!attachment.cachePath
+        && fs.existsSync(attachment.cachePath)) ?? false;
+}
 
 export class MessageStore {
     private static map = new Map<string, StoredMessage>();
@@ -21,9 +31,12 @@ export class MessageStore {
     }
 
     static async put(m: Message | StoredMessage): Promise<StoredMessage> {
-        const maxSize = isStoredMessage(m) ? null : getPhotoMaxSize(m.photo);
+        const isStored = isStoredMessage(m);
+        const rawMessage = isStored ? undefined : m;
+        const maxSize = rawMessage ? getPhotoMaxSize(rawMessage.photo) : null;
+        const shouldSynthesizePhotoAttachment = !!maxSize && !rawMessage?.from?.is_bot;
 
-        const msg: StoredMessage = isStoredMessage(m) ? m : {
+        const msg: StoredMessage = isStored ? m : {
             chatId: m.chat.id,
             id: m.message_id,
             replyToMessageId: m.reply_to_message?.message_id,
@@ -32,7 +45,7 @@ export class MessageStore {
             quoteText: m.quote?.text,
                 date: m.date ?? 0,
                 deletedByBotAt: undefined,
-                attachments: maxSize ? [createStoredImageAttachment({
+                attachments: shouldSynthesizePhotoAttachment ? [createStoredImageAttachment({
                     fileId: maxSize.file_id,
                     fileUniqueId: maxSize.file_unique_id,
                     fileName: `${maxSize.file_unique_id || maxSize.file_id}.jpg`,
@@ -43,6 +56,9 @@ export class MessageStore {
         const key = this.key(msg.chatId, msg.id);
         return this.locks.runExclusive(key, async () => {
             const existing = this.map.get(key) ?? await messageDao.getById({chatId: msg.chatId, id: msg.id});
+            const keepExistingAttachments = !isStored
+                && shouldSynthesizePhotoAttachment
+                && hasExistingGeneratedImageAttachment(existing?.attachments);
             const merged: StoredMessage = {
                 chatId: msg.chatId,
                 id: msg.id,
@@ -52,7 +68,7 @@ export class MessageStore {
                 quoteText: msg.quoteText ? msg.quoteText : existing?.quoteText,
                 date: msg.date,
                 deletedByBotAt: msg.deletedByBotAt !== undefined ? msg.deletedByBotAt : existing?.deletedByBotAt,
-                attachments: msg.attachments !== undefined ? msg.attachments : existing?.attachments,
+                attachments: keepExistingAttachments ? existing?.attachments : msg.attachments !== undefined ? msg.attachments : existing?.attachments,
                 pipelineAudit: msg.pipelineAudit !== undefined ? msg.pipelineAudit : existing?.pipelineAudit,
             };
 

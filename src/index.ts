@@ -81,7 +81,6 @@ import {AIRequests} from "./commands/ai-requests.js";
 import {cleanupStaleRagProviderState} from "./ai/rag-retention.js";
 import {initializeMcpTools, shutdownMcpTools} from "./ai/mcp/mcp-registry.js";
 import {startRuntimeConfigMonitor, stopRuntimeConfigMonitor} from "./ai/mcp/runtime-config-monitor.js";
-import {startBuiltinMcpServer, stopBuiltinMcpServer} from "./ai/mcp/builtin-mcp-server.js";
 
 process.setUncaughtExceptionCaptureCallback(logError);
 
@@ -241,12 +240,6 @@ export async function shutdown(signal: NodeJS.Signals | "manual") {
     }
 
     try {
-        await stopBuiltinMcpServer();
-    } catch (error) {
-        logError(error instanceof Error ? error : String(error));
-    }
-
-    try {
         await bot.stopPolling();
     } catch (error) {
         logError(error instanceof Error ? error : String(error));
@@ -302,7 +295,6 @@ async function main() {
 
     await measureStartupStep("cleanup_internal_artifacts", () => cleanupInternalArtifactCache(), () => ({retentionDays: 14}));
     await measureStartupStep("cleanup_stale_rag_provider_state", () => cleanupStaleRagProviderState(), () => ({retentionDays: 14}));
-    await measureStartupStep("builtin_mcp_server.start", () => startBuiltinMcpServer(), () => ({enabled: Environment.BUILTIN_MCP_SERVER_ENABLED}));
     await measureStartupStep("mcp.initialize", () => initializeMcpTools());
     await measureStartupStep("runtime_config_monitor.start", () => startRuntimeConfigMonitor());
     await measureStartupStep("observability.snapshot", async () => {

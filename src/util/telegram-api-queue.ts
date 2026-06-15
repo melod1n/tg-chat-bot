@@ -113,7 +113,7 @@ const DEFAULT_OPTIONS: ResolvedTelegramApiQueueOptions = {
     perChatLimit: {maxRequests: 1, intervalMs: 1000},
     groupChatLimit: {maxRequests: 20, intervalMs: 60_000},
     editLimit: {maxRequests: 6, intervalMs: 1000},
-    maxConcurrent: 8,
+    maxConcurrent: 16,
     maxAttempts: 5,
     baseRetryDelayMs: 500,
     maxRetryDelayMs: 30_000,
@@ -547,7 +547,12 @@ export class TelegramApiQueue {
                 } else {
                     this.attachAbortHandler(entry);
                     this.insertEntry(entry);
-                    logger.warn("entry.retry", {taskId: entry.id, method: entry.options.method, chatId: entry.options.chatId, attempt: entry.attempt - 1, delayMs: retry.delayMs, reason: retry.reason, error: errorValue});
+                    const retryLogDetails = {taskId: entry.id, method: entry.options.method, chatId: entry.options.chatId, attempt: entry.attempt - 1, delayMs: retry.delayMs, reason: retry.reason, error: errorValue};
+                    if (retry.reason === "transient_error") {
+                        logger.debug("entry.retry", retryLogDetails);
+                    } else {
+                        logger.warn("entry.retry", retryLogDetails);
+                    }
                     this.options.onRetry?.({
                         taskId: entry.id,
                         method: entry.options.method,

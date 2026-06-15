@@ -64,7 +64,7 @@ export type DatabaseBackupPayload = {
     aiRequests?: StoredAiRequest[];
 };
 
-export type UserSettingsUpdate = Partial<Pick<UserDbRow, "interfaceLanguage" | "aiProvider" | "aiResponseLanguage" | "aiContextSize" | "aiVoiceMode" | "aiImageOutputMode">>;
+export type UserSettingsUpdate = Partial<Pick<UserDbRow, "interfaceLanguage" | "aiProvider" | "aiResponseLanguage" | "aiContextSize" | "aiVoiceMode" | "aiVoiceReactionMode" | "aiVoiceReplyMode" | "aiVoiceSpeedMode" | "aiImageOutputMode">>;
 
 const USER_COLUMNS: readonly string[] = [
     "id",
@@ -79,6 +79,9 @@ const USER_COLUMNS: readonly string[] = [
     "aiResponseLanguage",
     "aiContextSize",
     "aiVoiceMode",
+    "aiVoiceReactionMode",
+    "aiVoiceReplyMode",
+    "aiVoiceSpeedMode",
     "aiImageOutputMode",
 ];
 
@@ -156,8 +159,9 @@ const AI_REQUEST_COLUMNS: readonly string[] = [
     "error",
 ];
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 10;
 const SCHEMA_META_KEY = "database_schema_version";
+const SQLITE_BIND_VARIABLE_BUDGET = 900;
 
 type LegacyMessageDbRow = MessageDbRow & { photoMaxSizeFilePath: string | null };
 
@@ -285,6 +289,9 @@ export class DatabaseManager {
             && payload.schemaVersion !== 5
             && payload.schemaVersion !== 6
             && payload.schemaVersion !== 7
+            && payload.schemaVersion !== 8
+            && payload.schemaVersion !== 9
+            && payload.schemaVersion !== 10
         ) {
             throw new Error(`Unsupported backup schema version: ${payload.schemaVersion}`);
         }
@@ -310,39 +317,34 @@ export class DatabaseManager {
             await tx.execute("DELETE FROM \"users\"");
 
             if (users.length) {
-                const {query, params} = DatabaseManager.buildBulkUpsertQuery(
+                await DatabaseManager.executeBulkUpsert(
+                    tx.execute,
                     "users",
                     USER_COLUMNS,
                     ["id"],
                     users,
                     ["isBot", "firstName", "lastName", "userName", "isPremium", "langCode"],
                 );
-                await tx.execute(query, params);
             }
 
             if (messages.length) {
-                const {query, params} = DatabaseManager.buildBulkUpsertQuery("messages", MESSAGE_COLUMNS, ["chatId", "id"], messages);
-                await tx.execute(query, params);
+                await DatabaseManager.executeBulkUpsert(tx.execute, "messages", MESSAGE_COLUMNS, ["chatId", "id"], messages);
             }
 
             if (attachments.length) {
-                const {query, params} = DatabaseManager.buildBulkUpsertQuery("attachments", ATTACHMENT_COLUMNS, ["id"], attachments);
-                await tx.execute(query, params);
+                await DatabaseManager.executeBulkUpsert(tx.execute, "attachments", ATTACHMENT_COLUMNS, ["id"], attachments);
             }
 
             if (artifacts.length) {
-                const {query, params} = DatabaseManager.buildBulkUpsertQuery("artifacts", ARTIFACT_COLUMNS, ["id"], artifacts);
-                await tx.execute(query, params);
+                await DatabaseManager.executeBulkUpsert(tx.execute, "artifacts", ARTIFACT_COLUMNS, ["id"], artifacts);
             }
 
             if (requestAudits.length) {
-                const {query, params} = DatabaseManager.buildBulkUpsertQuery("request_audit", REQUEST_AUDIT_COLUMNS, ["id"], requestAudits);
-                await tx.execute(query, params);
+                await DatabaseManager.executeBulkUpsert(tx.execute, "request_audit", REQUEST_AUDIT_COLUMNS, ["id"], requestAudits);
             }
 
             if (aiRequests.length) {
-                const {query, params} = DatabaseManager.buildBulkUpsertQuery("ai_requests", AI_REQUEST_COLUMNS, ["requestId"], aiRequests);
-                await tx.execute(query, params);
+                await DatabaseManager.executeBulkUpsert(tx.execute, "ai_requests", AI_REQUEST_COLUMNS, ["requestId"], aiRequests);
             }
 
             if (persistDerivedTables) {
@@ -351,18 +353,15 @@ export class DatabaseManager {
                 const derivedRequestAudits = messages.flatMap(message => DatabaseManager.requestAuditRowsFromMessageRow(message));
 
                 if (derivedAttachments.length) {
-                    const {query, params} = DatabaseManager.buildBulkUpsertQuery("attachments", ATTACHMENT_COLUMNS, ["id"], derivedAttachments);
-                    await tx.execute(query, params);
+                    await DatabaseManager.executeBulkUpsert(tx.execute, "attachments", ATTACHMENT_COLUMNS, ["id"], derivedAttachments);
                 }
 
                 if (derivedArtifacts.length) {
-                    const {query, params} = DatabaseManager.buildBulkUpsertQuery("artifacts", ARTIFACT_COLUMNS, ["id"], derivedArtifacts);
-                    await tx.execute(query, params);
+                    await DatabaseManager.executeBulkUpsert(tx.execute, "artifacts", ARTIFACT_COLUMNS, ["id"], derivedArtifacts);
                 }
 
                 if (derivedRequestAudits.length) {
-                    const {query, params} = DatabaseManager.buildBulkUpsertQuery("request_audit", REQUEST_AUDIT_COLUMNS, ["id"], derivedRequestAudits);
-                    await tx.execute(query, params);
+                    await DatabaseManager.executeBulkUpsert(tx.execute, "request_audit", REQUEST_AUDIT_COLUMNS, ["id"], derivedRequestAudits);
                 }
             }
         });
@@ -389,6 +388,9 @@ export class DatabaseManager {
                 "aiResponseLanguage",
                 "aiContextSize",
                 "aiVoiceMode",
+                "aiVoiceReactionMode",
+                "aiVoiceReplyMode",
+                "aiVoiceSpeedMode",
                 "aiImageOutputMode"
             FROM "users"
             ORDER BY "id"
@@ -411,6 +413,9 @@ export class DatabaseManager {
                 "aiResponseLanguage",
                 "aiContextSize",
                 "aiVoiceMode",
+                "aiVoiceReactionMode",
+                "aiVoiceReplyMode",
+                "aiVoiceSpeedMode",
                 "aiImageOutputMode"
             FROM "users"
             WHERE "id" = ${DatabaseManager.placeholder(1)}
@@ -438,6 +443,9 @@ export class DatabaseManager {
                 "aiResponseLanguage",
                 "aiContextSize",
                 "aiVoiceMode",
+                "aiVoiceReactionMode",
+                "aiVoiceReplyMode",
+                "aiVoiceSpeedMode",
                 "aiImageOutputMode"
             FROM "users"
             WHERE "id" IN (__IN__)
@@ -451,14 +459,14 @@ export class DatabaseManager {
         await DatabaseManager.ready;
         if (!rows.length) return;
 
-        const {query, params} = DatabaseManager.buildBulkUpsertQuery(
+        await DatabaseManager.executeBulkUpsert(
+            DatabaseManager.execute,
             "users",
             USER_COLUMNS,
             ["id"],
             rows,
             ["isBot", "firstName", "lastName", "userName", "isPremium", "langCode"],
         );
-        await DatabaseManager.execute(query, params);
     }
 
     static async updateUserSettings(id: number, settings: UserSettingsUpdate): Promise<void> {
@@ -560,8 +568,7 @@ export class DatabaseManager {
         const persistDerivedTables = options?.persistDerivedTables !== false;
 
         await DatabaseManager.transaction(async tx => {
-            const {query, params} = DatabaseManager.buildBulkUpsertQuery("messages", MESSAGE_COLUMNS, ["chatId", "id"], rows);
-            await tx.execute(query, params);
+            await DatabaseManager.executeBulkUpsert(tx.execute, "messages", MESSAGE_COLUMNS, ["chatId", "id"], rows);
 
             if (!persistDerivedTables) return;
 
@@ -578,18 +585,15 @@ export class DatabaseManager {
             const requestAudits = rows.flatMap(message => DatabaseManager.requestAuditRowsFromMessageRow(message));
 
             if (attachments.length) {
-                const result = DatabaseManager.buildBulkUpsertQuery("attachments", ATTACHMENT_COLUMNS, ["id"], attachments);
-                await tx.execute(result.query, result.params);
+                await DatabaseManager.executeBulkUpsert(tx.execute, "attachments", ATTACHMENT_COLUMNS, ["id"], attachments);
             }
 
             if (artifacts.length) {
-                const result = DatabaseManager.buildBulkUpsertQuery("artifacts", ARTIFACT_COLUMNS, ["id"], artifacts);
-                await tx.execute(result.query, result.params);
+                await DatabaseManager.executeBulkUpsert(tx.execute, "artifacts", ARTIFACT_COLUMNS, ["id"], artifacts);
             }
 
             if (requestAudits.length) {
-                const result = DatabaseManager.buildBulkUpsertQuery("request_audit", REQUEST_AUDIT_COLUMNS, ["id"], requestAudits);
-                await tx.execute(result.query, result.params);
+                await DatabaseManager.executeBulkUpsert(tx.execute, "request_audit", REQUEST_AUDIT_COLUMNS, ["id"], requestAudits);
             }
         });
     }
@@ -643,8 +647,7 @@ export class DatabaseManager {
         await DatabaseManager.ready;
         if (!rows.length) return;
 
-        const {query, params} = DatabaseManager.buildBulkUpsertQuery("ai_requests", AI_REQUEST_COLUMNS, ["requestId"], rows);
-        await DatabaseManager.execute(query, params);
+        await DatabaseManager.executeBulkUpsert(DatabaseManager.execute, "ai_requests", AI_REQUEST_COLUMNS, ["requestId"], rows);
     }
 
     static async getAllAttachments(): Promise<AttachmentDbRow[]> {
@@ -806,24 +809,21 @@ export class DatabaseManager {
         await DatabaseManager.ready;
         if (!rows.length) return;
 
-        const {query, params} = DatabaseManager.buildBulkUpsertQuery("attachments", ATTACHMENT_COLUMNS, ["id"], rows);
-        await DatabaseManager.execute(query, params);
+        await DatabaseManager.executeBulkUpsert(DatabaseManager.execute, "attachments", ATTACHMENT_COLUMNS, ["id"], rows);
     }
 
     static async upsertArtifacts(rows: ArtifactDbRow[]): Promise<void> {
         await DatabaseManager.ready;
         if (!rows.length) return;
 
-        const {query, params} = DatabaseManager.buildBulkUpsertQuery("artifacts", ARTIFACT_COLUMNS, ["id"], rows);
-        await DatabaseManager.execute(query, params);
+        await DatabaseManager.executeBulkUpsert(DatabaseManager.execute, "artifacts", ARTIFACT_COLUMNS, ["id"], rows);
     }
 
     static async upsertRequestAudits(rows: RequestAuditDbRow[]): Promise<void> {
         await DatabaseManager.ready;
         if (!rows.length) return;
 
-        const {query, params} = DatabaseManager.buildBulkUpsertQuery("request_audit", REQUEST_AUDIT_COLUMNS, ["id"], rows);
-        await DatabaseManager.execute(query, params);
+        await DatabaseManager.executeBulkUpsert(DatabaseManager.execute, "request_audit", REQUEST_AUDIT_COLUMNS, ["id"], rows);
     }
 
     private static async ensureSchema(): Promise<void> {
@@ -968,6 +968,9 @@ export class DatabaseManager {
             "    \"aiResponseLanguage\" TEXT DEFAULT 'ru',",
             "    \"aiContextSize\" INTEGER,",
             "    \"aiVoiceMode\" TEXT DEFAULT 'execute',",
+            "    \"aiVoiceReactionMode\" TEXT DEFAULT 'everywhere',",
+            "    \"aiVoiceReplyMode\" TEXT DEFAULT 'never',",
+            "    \"aiVoiceSpeedMode\" TEXT DEFAULT 'normal',",
             "    \"aiImageOutputMode\" TEXT DEFAULT 'photo'",
             ");",
             "",
@@ -1078,13 +1081,16 @@ export class DatabaseManager {
                 DatabaseManager.sqlLiteral(user.aiResponseLanguage ?? "ru"),
                 DatabaseManager.sqlLiteral(user.aiContextSize ?? null),
                 DatabaseManager.sqlLiteral(user.aiVoiceMode ?? "execute"),
+                DatabaseManager.sqlLiteral(user.aiVoiceReactionMode ?? "everywhere"),
+                DatabaseManager.sqlLiteral(user.aiVoiceReplyMode ?? "never"),
+                DatabaseManager.sqlLiteral(user.aiVoiceSpeedMode ?? "normal"),
                 DatabaseManager.sqlLiteral(user.aiImageOutputMode ?? "photo"),
             ].join(", ")})`;
         });
 
         if (userRows.length) {
             lines.push(
-                "INSERT INTO \"users\" (\"id\", \"isBot\", \"firstName\", \"lastName\", \"userName\", \"isPremium\", \"langCode\", \"interfaceLanguage\", \"aiProvider\", \"aiResponseLanguage\", \"aiContextSize\", \"aiVoiceMode\", \"aiImageOutputMode\") VALUES",
+                "INSERT INTO \"users\" (\"id\", \"isBot\", \"firstName\", \"lastName\", \"userName\", \"isPremium\", \"langCode\", \"interfaceLanguage\", \"aiProvider\", \"aiResponseLanguage\", \"aiContextSize\", \"aiVoiceMode\", \"aiVoiceReactionMode\", \"aiVoiceReplyMode\", \"aiVoiceSpeedMode\", \"aiImageOutputMode\") VALUES",
                 `${userRows.join(",\n")};`,
                 "",
             );
@@ -1278,6 +1284,9 @@ export class DatabaseManager {
             aiResponseLanguage: user.aiResponseLanguage ?? undefined,
             aiContextSize: user.aiContextSize ?? undefined,
             aiVoiceMode: user.aiVoiceMode ?? undefined,
+            aiVoiceReactionMode: user.aiVoiceReactionMode ?? undefined,
+            aiVoiceReplyMode: user.aiVoiceReplyMode ?? undefined,
+            aiVoiceSpeedMode: user.aiVoiceSpeedMode ?? undefined,
             aiImageOutputMode: user.aiImageOutputMode ?? undefined,
         };
     }
@@ -1331,6 +1340,9 @@ export class DatabaseManager {
             aiResponseLanguage: DatabaseManager.normalizeNullableString(user.aiResponseLanguage, "users.aiResponseLanguage"),
             aiContextSize: DatabaseManager.normalizeNullableInt(user.aiContextSize, "users.aiContextSize"),
             aiVoiceMode: DatabaseManager.normalizeNullableString(user.aiVoiceMode, "users.aiVoiceMode"),
+            aiVoiceReactionMode: DatabaseManager.normalizeNullableString(user.aiVoiceReactionMode, "users.aiVoiceReactionMode"),
+            aiVoiceReplyMode: DatabaseManager.normalizeNullableString(user.aiVoiceReplyMode, "users.aiVoiceReplyMode"),
+            aiVoiceSpeedMode: DatabaseManager.normalizeNullableString(user.aiVoiceSpeedMode, "users.aiVoiceSpeedMode"),
             aiImageOutputMode: DatabaseManager.normalizeNullableString(user.aiImageOutputMode, "users.aiImageOutputMode"),
         };
     }
@@ -1841,6 +1853,9 @@ export class DatabaseManager {
                 "aiResponseLanguage" TEXT DEFAULT 'ru',
                 "aiContextSize" INTEGER,
                 "aiVoiceMode" TEXT DEFAULT 'execute',
+                "aiVoiceReactionMode" TEXT DEFAULT 'everywhere',
+                "aiVoiceReplyMode" TEXT DEFAULT 'never',
+                "aiVoiceSpeedMode" TEXT DEFAULT 'normal',
                 "aiImageOutputMode" TEXT DEFAULT 'photo'
             )
         `);
@@ -1853,6 +1868,9 @@ export class DatabaseManager {
             {name: "aiResponseLanguage", sql: "\"aiResponseLanguage\" TEXT DEFAULT 'ru'"},
             {name: "aiContextSize", sql: "\"aiContextSize\" INTEGER"},
             {name: "aiVoiceMode", sql: "\"aiVoiceMode\" TEXT DEFAULT 'execute'"},
+            {name: "aiVoiceReactionMode", sql: "\"aiVoiceReactionMode\" TEXT DEFAULT 'everywhere'"},
+            {name: "aiVoiceReplyMode", sql: "\"aiVoiceReplyMode\" TEXT DEFAULT 'never'"},
+            {name: "aiVoiceSpeedMode", sql: "\"aiVoiceSpeedMode\" TEXT DEFAULT 'normal'"},
             {name: "aiImageOutputMode", sql: "\"aiImageOutputMode\" TEXT DEFAULT 'photo'"},
         ].filter(column => !columns.has(column.name));
 
@@ -2047,13 +2065,13 @@ export class DatabaseManager {
             `);
 
             if (migratedRows.length) {
-                const {query, params} = DatabaseManager.buildBulkUpsertQuery(
+                await DatabaseManager.executeBulkUpsert(
+                    tx.execute,
                     tempTable,
                     MESSAGE_COLUMNS,
                     ["chatId", "id"],
                     migratedRows,
                 );
-                await tx.execute(query, params);
             }
 
             await tx.execute("DROP TABLE \"messages\"");
@@ -2094,18 +2112,15 @@ export class DatabaseManager {
             await tx.execute("DELETE FROM \"attachments\"");
 
             if (attachments.length) {
-                const {query, params} = DatabaseManager.buildBulkUpsertQuery("attachments", ATTACHMENT_COLUMNS, ["id"], attachments);
-                await tx.execute(query, params);
+                await DatabaseManager.executeBulkUpsert(tx.execute, "attachments", ATTACHMENT_COLUMNS, ["id"], attachments);
             }
 
             if (artifacts.length) {
-                const {query, params} = DatabaseManager.buildBulkUpsertQuery("artifacts", ARTIFACT_COLUMNS, ["id"], artifacts);
-                await tx.execute(query, params);
+                await DatabaseManager.executeBulkUpsert(tx.execute, "artifacts", ARTIFACT_COLUMNS, ["id"], artifacts);
             }
 
             if (requestAudits.length) {
-                const {query, params} = DatabaseManager.buildBulkUpsertQuery("request_audit", REQUEST_AUDIT_COLUMNS, ["id"], requestAudits);
-                await tx.execute(query, params);
+                await DatabaseManager.executeBulkUpsert(tx.execute, "request_audit", REQUEST_AUDIT_COLUMNS, ["id"], requestAudits);
             }
         });
     }
@@ -2186,6 +2201,29 @@ export class DatabaseManager {
 
     private static async execute(query: string, params: DbValue[] = []): Promise<void> {
         await DatabaseManager.query(query, params);
+    }
+
+    private static async executeBulkUpsert<T extends Record<string, DbValue | null | undefined>>(
+        execute: (query: string, params?: DbValue[]) => Promise<void>,
+        tableName: string,
+        columns: readonly string[],
+        conflictColumns: readonly string[],
+        rows: readonly T[],
+        updateColumns?: readonly string[],
+    ): Promise<void> {
+        const maxRowsPerBatch = Math.max(1, Math.floor(SQLITE_BIND_VARIABLE_BUDGET / columns.length));
+
+        for (let offset = 0; offset < rows.length; offset += maxRowsPerBatch) {
+            const batch = rows.slice(offset, offset + maxRowsPerBatch);
+            const {query, params} = DatabaseManager.buildBulkUpsertQuery(
+                tableName,
+                columns,
+                conflictColumns,
+                batch,
+                updateColumns,
+            );
+            await execute(query, params);
+        }
     }
 
     private static normalizeValue(value: DbValue | undefined): DbValue | null {

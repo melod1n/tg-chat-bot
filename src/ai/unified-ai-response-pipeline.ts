@@ -27,14 +27,16 @@ import {persistToolLoopSummaryArtifactAttachment} from "./tool-loop-artifact-sto
 import {PipelineFallbackNotifier} from "./user-request-pipeline/fallback-notifier";
 import {buildToolRankFallbackTargetDetails} from "./user-request-pipeline/fallback-target-details";
 import {
-    resolveTextToSpeechProviderForUser,
+    sendSpeechChatAction,
     sendSynthesizedSpeech,
     speechToOutputAttachmentRecord,
     synthesizeSpeech
 } from "./text-to-speech";
 import {persistFinalTextArtifactAttachment} from "./final-response-artifact-store";
-import {aiLog} from "../logging/ai-logger";
+import {aiLog, aiLogDuration} from "../logging/ai-logger";
 import {recordPipelineFallback, recordTtsRun} from "../common/ai-observability.js";
+import {createOpenAiClient, resolveAiRuntimeTarget} from "./ai-runtime-target";
+import {resolveAiVoiceSpeedModeForUser, voiceSpeedModeToOpenAiSpeed} from "../common/user-ai-settings";
 
 function nowIso(): string {
     return new Date().toISOString();
@@ -137,15 +139,47 @@ async function synthesizeResponseIfRequested(params: {
     const text = streamMessage.getText().trim();
     if (!text) return "skipped";
 
+    if (options.synthesizeSpeechResponse === "auto") {
+        const decisionStartedAt = Date.now();
+        const decision = await decideAutoVoiceResponse({options, text});
+        aiLog("info", "text_to_speech.auto_decision", {
+            requestId: options.requestId,
+            voice: decision.voice,
+            reason: decision.reason,
+            duration: aiLogDuration(decisionStartedAt),
+            responseChars: text.length,
+            userTextChars: options.text.length,
+        });
+
+        if (!decision.voice) return "skipped";
+    }
+
     try {
         if (!options.msg.from?.id) {
             throw new Error(Environment.couldNotIdentifyUserForSpeechToTextText);
         }
 
-        const resolved = await resolveTextToSpeechProviderForUser(options.msg.from.id, options.provider)
-            .catch(() => resolveTextToSpeechProviderForUser(options.msg.from!.id));
-        const speech = await synthesizeSpeech({provider: resolved.provider, text});
-        const sent = await sendSynthesizedSpeech(options.msg, speech);
+        await sendSpeechChatAction(options.msg, "record_voice").catch(logError);
+        const speedMode = await resolveAiVoiceSpeedModeForUser(options.msg.from.id);
+        const speed = voiceSpeedModeToOpenAiSpeed(speedMode);
+        const synthesisStartedAt = Date.now();
+        const speech = await synthesizeSpeech({provider: AiProvider.OPENAI, text, speed});
+        aiLog("info", "text_to_speech.synthesized", {
+            requestId: options.requestId,
+            provider: providerName(speech.provider),
+            model: speech.model,
+            speed,
+            sizeBytes: speech.sizeBytes,
+            duration: aiLogDuration(synthesisStartedAt),
+        });
+        const sendStartedAt = Date.now();
+        const sent = await sendSynthesizedSpeech(options.msg, speech, {caption: false});
+        aiLog("info", "text_to_speech.sent", {
+            requestId: options.requestId,
+            chatId: sent.chat.id,
+            messageId: sent.message_id,
+            duration: aiLogDuration(sendStartedAt),
+        });
         streamMessage.recordOutputAttachment(speechToOutputAttachmentRecord(speech, sent.message_id));
         return "succeeded";
     } catch (error) {
@@ -156,6 +190,78 @@ async function synthesizeResponseIfRequested(params: {
         });
         return "failed";
     }
+}
+
+type AutoVoiceDecision = {
+    voice: boolean;
+    reason: string;
+};
+
+function truncateForAutoVoiceDecision(value: string, maxChars: number): string {
+    return value.length > maxChars ? `${value.slice(0, maxChars)}...` : value;
+}
+
+function parseAutoVoiceDecision(raw: string | null | undefined): AutoVoiceDecision | null {
+    if (!raw) return null;
+
+    const trimmed = raw.trim();
+    const jsonText = trimmed.match(/\{[\s\S]*\}/)?.[0] ?? trimmed;
+
+    try {
+        const parsed = JSON.parse(jsonText) as unknown;
+        if (!parsed || typeof parsed !== "object") return null;
+        const record = parsed as Record<string, unknown>;
+        if (typeof record.voice !== "boolean") return null;
+        return {
+            voice: record.voice,
+            reason: typeof record.reason === "string" ? record.reason.slice(0, 300) : "no reason",
+        };
+    } catch (error) {
+        aiLog("warn", "text_to_speech.auto_decision.parse_failed", {
+            error: error instanceof Error ? error.message : String(error),
+            raw: trimmed.slice(0, 500),
+        });
+        return null;
+    }
+}
+
+async function decideAutoVoiceResponse(params: {
+    options: UnifiedRunOptions;
+    text: string;
+}): Promise<AutoVoiceDecision> {
+    const target = resolveAiRuntimeTarget(AiProvider.OPENAI, "chat");
+    const openAi = createOpenAiClient(target);
+    const response = await openAi.chat.completions.create({
+        model: target.model,
+        temperature: 0,
+        response_format: {type: "json_object"},
+        messages: [
+            {
+                role: "system",
+                content: [
+                    "Decide whether a Telegram bot answer should be sent as a voice message.",
+                    "Return only JSON: { \"voice\": boolean, \"reason\": string }.",
+                    "Prefer voice for short conversational, emotional, personal, or direct answers.",
+                    "Prefer text for code, lists, tables, URLs, long technical explanations, formatted output, or anything users may need to copy/read carefully.",
+                ].join("\n"),
+            },
+            {
+                role: "user",
+                content: JSON.stringify({
+                    userText: truncateForAutoVoiceDecision(params.options.text, 1000),
+                    responseText: truncateForAutoVoiceDecision(params.text, 2000),
+                }),
+            },
+        ],
+    });
+
+    const parsed = parseAutoVoiceDecision(response.choices[0]?.message?.content);
+    if (!parsed) {
+        aiLog("warn", "text_to_speech.auto_decision.failed", {requestId: params.options.requestId});
+        return {voice: false, reason: "decision_parse_failed"};
+    }
+
+    return parsed;
 }
 
 export async function runUnifiedAiResponsePipeline(params: {
@@ -172,6 +278,7 @@ export async function runUnifiedAiResponsePipeline(params: {
     const adapter = getProviderAdapter(options.provider);
     let selectedToolNames: string[] = [];
     let filteredTools: unknown[] = [];
+    let ttsStatus: "succeeded" | "skipped" | "failed" = "skipped";
 
     const stages: UserRequestPipelineStage[] = [
         {
@@ -319,8 +426,29 @@ export async function runUnifiedAiResponsePipeline(params: {
             },
         },
         {
+            name: "text_to_speech",
+            async run() {
+                ttsStatus = await synthesizeResponseIfRequested({options, config, streamMessage});
+                recordTtsRun(ttsStatus);
+                return {
+                    stage: "text_to_speech",
+                    status: ttsStatus,
+                    fallbackAction: ttsStatus === "failed" ? "continue_without_stage" : undefined,
+                };
+            },
+        },
+        {
             name: "send_response",
             async run() {
+                if (options.synthesizeSpeechResponse && ttsStatus === "succeeded") {
+                    await streamMessage.discardResponseMessage();
+                    return {
+                        stage: "send_response",
+                        status: "skipped",
+                        details: {reason: "voice_response_sent"},
+                    };
+                }
+
                 await streamMessage.finish();
                 return {
                     stage: "send_response",
@@ -355,18 +483,6 @@ export async function runUnifiedAiResponsePipeline(params: {
             },
         },
         {
-            name: "text_to_speech",
-            async run() {
-                const status = await synthesizeResponseIfRequested({options, config, streamMessage});
-                recordTtsRun(status);
-                return {
-                    stage: "text_to_speech",
-                    status,
-                    fallbackAction: status === "failed" ? "continue_without_stage" : undefined,
-                };
-            },
-        },
-        {
             name: "audit_finish",
             async run() {
                 return {
@@ -392,8 +508,8 @@ export async function runUnifiedAiResponsePipeline(params: {
             "model_call",
             "tool_loop",
             "output_size_gate",
-            "send_response",
             "text_to_speech",
+            "send_response",
             "persist_output_artifacts",
             "audit_finish",
         ],

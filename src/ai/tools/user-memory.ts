@@ -1,8 +1,14 @@
 import path from "node:path";
-import {readFile, rename, writeFile, mkdir, rm} from "node:fs/promises";
+import {mkdir, readFile, rename, rm, writeFile} from "node:fs/promises";
 import {AiProvider} from "../../model/ai-provider.js";
 import {Environment} from "../../common/environment.js";
-import {createMistralClient, createOllamaClient, createOpenAiClient, resolveOptionalAiRuntimeTarget, type AiRuntimeTarget} from "../ai-runtime-target.js";
+import {
+    type AiRuntimeTarget,
+    createMistralClient,
+    createOllamaClient,
+    createOpenAiClient,
+    resolveOptionalAiRuntimeTarget
+} from "../ai-runtime-target.js";
 import {AiTool} from "../tool-types.js";
 import {toolsLogger} from "./tool-logger.js";
 import {asNonEmptyString} from "./utils.js";
@@ -24,8 +30,8 @@ export type MemoryRuntimeContext = {
 };
 
 export type MemoryOperationResult =
-    | {success: true; scope: MemoryScope; filePath: string; content: string; chars: number; compressed: boolean}
-    | {success: false; scope: MemoryScope; error: string};
+    | { success: true; scope: MemoryScope; filePath: string; content: string; chars: number; compressed: boolean }
+    | { success: false; scope: MemoryScope; error: string };
 
 type CompressionRunResult = {
     content: string;
@@ -45,8 +51,10 @@ function extractMistralText(content: unknown): string {
     return content
         .map(part => {
             if (typeof part === "string") return part;
-            if (part && typeof part === "object" && "text" in part && typeof (part as {text?: unknown}).text === "string") {
-                return (part as {text: string}).text;
+            if (part && typeof part === "object" && "text" in part && typeof (part as {
+                text?: unknown
+            }).text === "string") {
+                return (part as { text: string }).text;
             }
             return "";
         })
@@ -200,7 +208,7 @@ function createMemoryTool(spec: MemoryToolSpec): AiTool {
     } satisfies AiTool;
 }
 
-export const memoryTools = MEMORY_TOOL_SPECS.map(createMemoryTool);
+export const memoryTools: AiTool[] = MEMORY_TOOL_SPECS.map(createMemoryTool);
 
 function normalizeUserId(userId: number): number | null {
     return Number.isSafeInteger(userId) && userId > 0 ? userId : null;
@@ -346,7 +354,11 @@ export async function compressMemoryWithFallback(params: {
     scope: MemoryScope;
     currentText: string;
     limit?: number;
-}, runner: MemoryCompressionRunner = async (input) => (await compressWithTarget(input)).content): Promise<{content: string; compressed: boolean; usedTarget?: AiRuntimeTarget}> {
+}, runner: MemoryCompressionRunner = async (input) => (await compressWithTarget(input)).content): Promise<{
+    content: string;
+    compressed: boolean;
+    usedTarget?: AiRuntimeTarget
+}> {
     const limit = params.limit ?? USER_MEMORY_MAX_CHARS;
     const trimmed = normalizeMemoryText(params.currentText);
     if (trimmed.length <= limit) {
@@ -358,7 +370,12 @@ export async function compressMemoryWithFallback(params: {
 
     for (const target of targets) {
         try {
-            const content = trimToLimit(await runner({target, scope: params.scope, currentText: trimmed, limit}), limit);
+            const content = trimToLimit(await runner({
+                target,
+                scope: params.scope,
+                currentText: trimmed,
+                limit
+            }), limit);
             if (content.length <= limit) {
                 return {content, compressed: true, usedTarget: target};
             }
@@ -381,7 +398,7 @@ async function compressMemoryIfNeeded(params: {
     content: string;
     context?: MemoryRuntimeContext;
     limit?: number;
-}): Promise<{content: string; compressed: boolean}> {
+}): Promise<{ content: string; compressed: boolean }> {
     const {scope, context, limit = USER_MEMORY_MAX_CHARS} = params;
     const result = await compressMemoryWithFallback({
         provider: context?.provider,
@@ -407,7 +424,7 @@ async function finalizeMemoryWrite(params: {
     scope: MemoryScope;
     content: string;
     context?: MemoryRuntimeContext;
-}): Promise<{filePath: string; content: string; compressed: boolean}> {
+}): Promise<{ filePath: string; content: string; compressed: boolean }> {
     const {userId, scope, context} = params;
     const compressed = await compressMemoryIfNeeded({userId, scope, content: params.content, context});
     const filePath = await writeMemoryFile(userId, scope, compressed.content);
@@ -418,7 +435,7 @@ function findMemoryToolSpec(toolName: string): MemoryToolSpec | undefined {
     return MEMORY_TOOL_SPECS.find(spec => spec.name === toolName);
 }
 
-function isMemoryWriteTool(spec: MemoryToolSpec): spec is MemoryToolSpec & {kind: "write"; action: MemoryAction} {
+function isMemoryWriteTool(spec: MemoryToolSpec): spec is MemoryToolSpec & { kind: "write"; action: MemoryAction } {
     return spec.kind === "write";
 }
 
@@ -517,7 +534,12 @@ export async function updateUserMemory(args: {
             }
         }
 
-        const finalized = await finalizeMemoryWrite({userId: normalizedUserId, scope: args.scope, content: next, context: args.context});
+        const finalized = await finalizeMemoryWrite({
+            userId: normalizedUserId,
+            scope: args.scope,
+            content: next,
+            context: args.context
+        });
         logger.debug("write.done", {
             userId: normalizedUserId,
             scope: args.scope,
@@ -539,7 +561,10 @@ export async function updateUserMemory(args: {
     }
 }
 
-export async function executeMemoryTool(toolName: MemoryToolName, args: {userId: number; content?: string}, context?: MemoryRuntimeContext): Promise<MemoryOperationResult> {
+export async function executeMemoryTool(toolName: MemoryToolName, args: {
+    userId: number;
+    content?: string
+}, context?: MemoryRuntimeContext): Promise<MemoryOperationResult> {
     const spec = findMemoryToolSpec(toolName);
     if (!spec) {
         return {success: false, scope: "user", error: `Unknown memory tool: ${toolName}`};

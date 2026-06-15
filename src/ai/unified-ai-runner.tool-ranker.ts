@@ -46,9 +46,7 @@ export class ToolRanker {
             return {toolNames: [], usedRanker: false};
         }
 
-        // const target = configuredTarget ?? (fallbackPolicy === ToolRankerFallbackPolicy.MAIN_MODEL ? mainModelTarget : undefined);
-
-        const target = null;
+        const target = configuredTarget ?? (fallbackPolicy === ToolRankerFallbackPolicy.MAIN_MODEL ? mainModelTarget : undefined);
         if (!target) {
             return resolveToolRankerFallbackSelection({
                 fallbackPolicy,

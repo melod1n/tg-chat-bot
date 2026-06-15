@@ -11,7 +11,9 @@ import {
     resolveAiContextSizeForUser,
     resolveAiImageOutputModeForUser,
     resolveAiResponseLanguageForUser,
-    resolveAiVoiceModeForUser
+    resolveAiVoiceModeForUser,
+    resolveAiVoiceReplyModeForUser,
+    shouldReplyByVoice
 } from "../common/user-ai-settings";
 import {buildAiRegenerateCallbackData} from "./regenerate-callback";
 import {aiLog, aiLogDuration, aiLogMessageIdentity, aiLogProviderTarget} from "../logging/ai-logger";
@@ -118,6 +120,12 @@ export async function runUnifiedAi(options: UnifiedRunOptions): Promise<void> {
     options.responseLanguage ??= await resolveAiResponseLanguageForUser(options.msg.from?.id);
     options.contextSize ??= await resolveAiContextSizeForUser(options.msg.from?.id);
     options.voiceMode ??= await resolveAiVoiceModeForUser(options.msg.from?.id);
+    if (options.synthesizeSpeechResponse === undefined) {
+        const voiceReplyMode = await resolveAiVoiceReplyModeForUser(options.msg.from?.id);
+        options.synthesizeSpeechResponse = shouldReplyByVoice(voiceReplyMode, !!options.msg.voice || !!options.msg.video_note);
+    }
+    const isVoiceLikeInput = !!options.msg.voice || !!options.msg.video_note;
+    const skipPlaceholder = options.synthesizeSpeechResponse === true && isVoiceLikeInput && !options.targetMessage;
     const imageOutputMode = await resolveAiImageOutputModeForUser(options.msg.from?.id);
     const requestedAttachmentKinds = await collectRequestedAttachmentKinds(options.msg);
 
@@ -133,6 +141,7 @@ export async function runUnifiedAi(options: UnifiedRunOptions): Promise<void> {
         responseLanguage: options.responseLanguage,
         contextSize: options.contextSize,
         voiceMode: options.voiceMode,
+        synthesizeSpeechResponse: options.synthesizeSpeechResponse,
         requestedAttachmentKinds: [...requestedAttachmentKinds],
         textChars: options.text.length,
     });
@@ -179,7 +188,7 @@ export async function runUnifiedAi(options: UnifiedRunOptions): Promise<void> {
     const streamMessage = new TelegramStreamMessage(
         options.msg,
         cancel.id,
-        ifTrue(options.stream),
+        options.synthesizeSpeechResponse === true ? false : ifTrue(options.stream),
         options.voiceMode === AI_VOICE_MODE_TRANSCRIPT && hasAudioAttachmentKind(requestedAttachmentKinds)
             ? undefined
             : buildAiRegenerateCallbackData(options.provider, !!options.think),
@@ -205,24 +214,26 @@ export async function runUnifiedAi(options: UnifiedRunOptions): Promise<void> {
     }).catch(logError);
 
     try {
-        const queueMessage = await streamMessage.start(Environment.waitThinkText);
-        responseMessageId = queueMessage.message_id;
-        await AiRequestStore.put({
-            requestId,
-            chatId: options.msg.chat.id,
-            messageId: options.msg.message_id,
-            responseMessageId,
-            fromId: options.msg.from?.id ?? 0,
-            provider: options.provider,
-            model: snapshotModel(options.provider, config),
-            status: "running",
-            startedAt: aiRequestStartedAt,
-        }).catch(logError);
-        setAiCancelMessageId(requestId, queueMessage.message_id);
+        if (!skipPlaceholder) {
+            const queueMessage = await streamMessage.start(Environment.waitThinkText);
+            responseMessageId = queueMessage.message_id;
+            await AiRequestStore.put({
+                requestId,
+                chatId: options.msg.chat.id,
+                messageId: options.msg.message_id,
+                responseMessageId,
+                fromId: options.msg.from?.id ?? 0,
+                provider: options.provider,
+                model: snapshotModel(options.provider, config),
+                status: "running",
+                startedAt: aiRequestStartedAt,
+            }).catch(logError);
+            setAiCancelMessageId(requestId, queueMessage.message_id);
+        }
         aiLog("info", "run.queue.enter", {
             requestId,
             cancelId: cancel.id,
-            queueMessageId: queueMessage.message_id,
+            queueMessageId: responseMessageId,
             target: aiLogProviderTarget(queueTarget),
         });
 

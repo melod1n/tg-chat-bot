@@ -4,6 +4,7 @@ import {Environment} from "../common/environment.js";
 import type {TelegramStreamMessage} from "./telegram-stream-message.js";
 import type {RuntimeConfigSnapshot} from "./unified-ai-runner.shared.js";
 import {allToolSchemaNames, toolSchemaNames} from "./tool-schema-utils.js";
+import {resolveToolRankerFallbackSelection} from "./tool-ranker-fallback.js";
 import type {ToolRanker} from "./unified-ai-runner.tool-ranker.js";
 import type {PipelineAuditEvent} from "./user-request-pipeline/types.js";
 
@@ -52,7 +53,6 @@ export async function runToolRankStage(params: {
     selectedToolNames: string[];
     usedRanker: boolean;
 }> {
-    const toolRanker = params.toolRanker ?? new (await import("./unified-ai-runner.tool-ranker.js")).ToolRanker(params.config);
     const startedAt = Date.now();
     const startedAtIso = new Date().toISOString();
     const filterSelectedTools = (selectedToolNames: readonly string[]): BoundaryValue[] => {
@@ -104,6 +104,36 @@ export async function runToolRankStage(params: {
     }
 
     try {
+        if (!params.config.enableToolRanking) {
+            const selection = resolveToolRankerFallbackSelection({
+                fallbackPolicy: params.config.toolRankerFallbackPolicy,
+                availableToolNames: allToolSchemaNames(params.availableTools),
+            });
+
+            if (Environment.SHOW_TOOL_RANK_STATUS) {
+                params.streamMessage.clearStatus();
+                await params.streamMessage.flush();
+            }
+            await storeAudit({
+                streamMessage: params.streamMessage,
+                provider: params.provider,
+                model: params.model,
+                round: params.round,
+                startedAt,
+                startedAtIso,
+                availableTools: allToolSchemaNames(params.availableTools),
+                selectedTools: selection.toolNames,
+                usedRanker: false,
+            });
+
+            return {
+                filteredTools: filterSelectedTools(selection.toolNames),
+                selectedToolNames: selection.toolNames,
+                usedRanker: false,
+            };
+        }
+
+        const toolRanker = params.toolRanker ?? new (await import("./unified-ai-runner.tool-ranker.js")).ToolRanker(params.config);
         const selection = await toolRanker.selectTools({
             provider: params.provider,
             userQuery: latestUserText(params.messages),

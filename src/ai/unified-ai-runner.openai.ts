@@ -14,6 +14,7 @@ import {createOpenAiClient} from "./ai-runtime-target";
 import {aiLog, aiLogDuration, aiLogMessageIdentity, aiLogProviderTarget, aiLogToolCall} from "../logging/ai-logger";
 
 import {
+    allToolSchemaNames,
     AsyncIterableStream,
     collectOpenAiResponseCodeInterpreterCalls,
     collectOpenAiResponseImages,
@@ -27,8 +28,7 @@ import {
     safeJsonParseObject,
     showOpenAiGeneratedImage,
     ToolCallData,
-    ToolExecutionMemory,
-    allToolSchemaNames
+    ToolExecutionMemory
 } from "./unified-ai-runner.shared";
 import {executeToolBatchWithAdapter} from "./tool-batch-runner";
 import {decideToolLoopContinuation} from "./tool-loop-control";
@@ -82,56 +82,267 @@ export async function runOpenAi(
         await runToolLoopRounds({
             maxRounds: MAX_TOOL_ROUNDS,
             onRound: async (round) => {
-            const roundStartedAt = Date.now();
-            aiLog("debug", "openai.round.start", {round, inputItems: responseInput.length, stream});
-            const rankResult = await runToolRankStage({
-                provider: AiProvider.OPENAI,
-                model: config.openAiChatTarget.model,
-                round,
-                config,
-                availableTools,
-                messages,
-                streamMessage,
-                signal,
-            });
-            const filteredTools = rankResult.filteredTools;
-            const requestTools = preparedDocumentRag?.vectorStoreIds.length
-                ? (() => {
-                    const tools = [...filteredTools];
-                    const hasFileSearch = allToolSchemaNames(tools).includes("file_search");
-                    if (!hasFileSearch) {
-                        const fileSearchTool = availableTools.find(tool => allToolSchemaNames([tool]).includes("file_search"));
-                        if (fileSearchTool) {
-                            tools.unshift(fileSearchTool);
+                const roundStartedAt = Date.now();
+                aiLog("debug", "openai.round.start", {round, inputItems: responseInput.length, stream});
+                const rankResult = await runToolRankStage({
+                    provider: AiProvider.OPENAI,
+                    model: config.openAiChatTarget.model,
+                    round,
+                    config,
+                    availableTools,
+                    messages,
+                    streamMessage,
+                    signal,
+                });
+                const filteredTools = rankResult.filteredTools;
+                const requestTools = preparedDocumentRag?.vectorStoreIds.length
+                    ? (() => {
+                        const tools = [...filteredTools];
+                        const hasFileSearch = allToolSchemaNames(tools).includes("file_search");
+                        if (!hasFileSearch) {
+                            const fileSearchTool = availableTools.find(tool => allToolSchemaNames([tool]).includes("file_search"));
+                            if (fileSearchTool) {
+                                tools.unshift(fileSearchTool);
+                            }
+                        }
+                        const withMemory = ensureToolsSelected(availableTools, tools, MEMORY_TOOL_NAMES);
+                        return withMemory.length ? withMemory : undefined;
+                    })()
+                    : (() => {
+                        const withMemory = ensureToolsSelected(availableTools, filteredTools, MEMORY_TOOL_NAMES);
+                        return withMemory.length ? withMemory : undefined;
+                    })();
+
+                if (!stream) {
+                    const request = buildOpenAiResponsesRequest({
+                        model: config.openAiChatTarget.model,
+                        input: responseInput,
+                        tools: requestTools as ResponseCreateParamsNonStreaming["tools"],
+                    });
+                    const response = await runSingleModelRequest({
+                        execute: () => adapter.callModel(request, () => openAi.responses.create(request, {signal})),
+                    }) as OpenAiResponseLike;
+
+                    const responseText = collectOpenAiResponseText(response);
+                    streamMessage.append(responseText);
+                    aiLog("debug", "openai.response.received", {
+                        round,
+                        duration: aiLogDuration(roundStartedAt),
+                        textChars: responseText.length,
+                        outputItems: response?.output?.length ?? 0,
+                    });
+                    const images = collectOpenAiResponseImages(response);
+                    if (images.length) {
+                        await showOpenAiGeneratedImage(
+                            streamMessage,
+                            sourceMessage,
+                            images[images.length - 1],
+                            `final_${round}`,
+                            Environment.getImageGenDoneText(config.openAiImageTarget.model),
+                            true,
+                        );
+                    }
+
+                    const codeInterpreterCalls = collectOpenAiResponseCodeInterpreterCalls(response);
+                    if (codeInterpreterCalls.length) {
+                        aiLog("info", "openai.code_interpreter_calls", {
+                            round,
+                            duration: aiLogDuration(roundStartedAt),
+                            calls: codeInterpreterCalls.map(call => ({
+                                id: call.id,
+                                status: call.status,
+                                containerId: call.containerId,
+                                codeChars: call.code?.length ?? 0,
+                                outputItems: call.outputs.length,
+                            })),
+                        });
+                    }
+
+                    const calls = adapter.extractToolCalls(response);
+                    aiLog(calls.length ? "info" : "success", calls.length ? "openai.tool_calls" : "openai.run.done", {
+                        round,
+                        duration: calls.length ? aiLogDuration(roundStartedAt) : aiLogDuration(runnerStartedAt),
+                        calls: calls.map(call => ({
+                            id: call.id,
+                            name: call.name,
+                            arguments: safeJsonParseObject(call.argumentsText)
+                        })),
+                    });
+                    if (!calls.length) return {shouldContinue: false};
+
+                    const toolCalls = calls.map(call => ({
+                        id: call.id,
+                        name: call.name,
+                        argumentsText: call.argumentsText,
+                    }));
+                    const toolOutputs: Array<{ type: "function_call_output"; call_id: string; output: string }> = [];
+                    const toolResults = await executeToolBatchWithAdapter({
+                        userId: msg.from?.id,
+                        toolCalls,
+                        streamMessage,
+                        toolContext: {
+                            ...toolContext,
+                            provider: AiProvider.OPENAI,
+                            runtimeTarget: config.openAiChatTarget,
+                        },
+                        toolMemory,
+                        adapter,
+                        appendTargets: [toolOutputs],
+                    });
+
+                    const uploadFilesResult = await tryToUploadFiles(msg, toolResults);
+                    if (uploadFilesResult.found) {
+                        if (!uploadFilesResult.uploaded) {
+                            const old = toolOutputs[uploadFilesResult.toolIndex];
+                            const callId = old?.call_id;
+                            if (uploadFilesResult.toolIndex >= 0) {
+                                delete toolOutputs[uploadFilesResult.toolIndex];
+                            }
+                            if (callId) {
+                                toolOutputs.push({
+                                    type: "function_call_output" as const,
+                                    call_id: callId,
+                                    output: "Error: " + uploadFilesResult.error
+                                });
+                            }
                         }
                     }
-                    const withMemory = ensureToolsSelected(availableTools, tools, MEMORY_TOOL_NAMES);
-                    return withMemory.length ? withMemory : undefined;
-                })()
-                : (() => {
-                    const withMemory = ensureToolsSelected(availableTools, filteredTools, MEMORY_TOOL_NAMES);
-                    return withMemory.length ? withMemory : undefined;
-                })();
 
-            if (!stream) {
+                    const continuation = decideToolLoopContinuation({
+                        round,
+                        maxRounds: MAX_TOOL_ROUNDS,
+                        toolCalls: calls,
+                    });
+                    if (!continuation.continue && continuation.reason === "max_rounds_reached") {
+                        aiLog("warn", "openai.tool_loop.max_rounds_reached", {
+                            round,
+                            maxRounds: MAX_TOOL_ROUNDS,
+                        });
+                    }
+
+                    responseInput = [...responseInput, ...(response.output ?? []), ...toolOutputs];
+                    return {shouldContinue: true};
+                }
+
+                let completedResponse: OpenAiResponseLike | null = null;
                 const request = buildOpenAiResponsesRequest({
                     model: config.openAiChatTarget.model,
                     input: responseInput,
-                    tools: requestTools as ResponseCreateParamsNonStreaming["tools"],
+                    stream: true,
+                    tools: requestTools as ResponseCreateParamsStreaming["tools"],
                 });
                 const response = await runSingleModelRequest({
                     execute: () => adapter.callModel(request, () => openAi.responses.create(request, {signal})),
-                }) as OpenAiResponseLike;
+                }) as AsyncIterableStream<ResponseStreamEvent>;
 
-                const responseText = collectOpenAiResponseText(response);
-                streamMessage.append(responseText);
-                aiLog("debug", "openai.response.received", {
+                aiLog("debug", "openai.stream.open", {round});
+
+                let localToolCalls: ToolCallData[] = [];
+                for await (const event of response) {
+                    if (signal.aborted) throw new Error("Aborted");
+
+                    switch (event.type) {
+                        case "response.output_text.delta":
+                            streamMessage.append(adapter.extractTextDelta(event));
+                            break;
+                        case "response.image_generation_call.in_progress":
+                            streamMessage.setStatus(Environment.startingImageGenText);
+                            await streamMessage.flush();
+                            break;
+                        case "response.image_generation_call.generating":
+                            streamMessage.setStatus(Environment.imageGenText);
+                            await streamMessage.flush();
+                            break;
+                        case "response.image_generation_call.partial_image": {
+                            const iteration = (event.partial_image_index ?? 0) + 1;
+                            await showOpenAiGeneratedImage(
+                                streamMessage,
+                                sourceMessage,
+                                event.partial_image_b64,
+                                `partial_${round}_${iteration}`,
+                                Environment.getPartialImageGenText(iteration, OPENAI_IMAGE_PARTIALS),
+                                false,
+                            );
+                            break;
+                        }
+                        case "response.image_generation_call.completed":
+                            streamMessage.setStatus(Environment.finalizingImageGenText);
+                            await streamMessage.flush();
+                            break;
+                        case "response.file_search_call.in_progress":
+                        case "response.file_search_call.searching":
+                            streamMessage.setStatus(Environment.getUseToolText(["file_search"]));
+                            await streamMessage.flush();
+                            break;
+                        case "response.file_search_call.completed":
+                            streamMessage.clearStatus();
+                            await streamMessage.flush();
+                            break;
+                        case "response.code_interpreter_call.in_progress":
+                        case "response.code_interpreter_call.interpreting":
+                            streamMessage.setStatus(Environment.getUseToolText(["code_interpreter"]));
+                            await streamMessage.flush();
+                            break;
+                        case "response.code_interpreter_call.completed":
+                            streamMessage.clearStatus();
+                            await streamMessage.flush();
+                            break;
+                        case "response.code_interpreter_call_code.delta":
+                        case "response.code_interpreter_call_code.done":
+                            break;
+                        case "response.output_item.added": {
+                            const streamedCalls = adapter.extractStreamingToolCalls(event);
+                            if (streamedCalls.length) {
+                                localToolCalls.push(...streamedCalls);
+                            }
+                            aiLog("info", "openai.stream.tool_call.added", {
+                                round,
+                                toolCalls: localToolCalls.map(aiLogToolCall)
+                            });
+                            streamMessage.setStatus(Environment.getUseToolText(localToolCalls));
+                            await streamMessage.flush();
+                        }
+                            break;
+                        case "response.output_item.done":
+                            if (event.item.type === "function_call" && event.item.name) {
+                                const item = event.item as OpenAiResponseOutputItem & { id?: string };
+                                const itemId = openAiResponseItemCallId(item);
+                                const index = localToolCalls.findIndex(c => c.id === itemId);
+                                if (index !== -1) {
+                                    localToolCalls.splice(index, 1);
+                                    if (localToolCalls.length === 0) {
+                                        streamMessage.clearStatus();
+                                    } else {
+                                        streamMessage.setStatus(Environment.getUseToolText(localToolCalls));
+                                    }
+                                    await streamMessage.flush();
+                                }
+                            }
+                            break;
+                        case "response.function_call_arguments.delta":
+                            break;
+                        case "response.function_call_arguments.done":
+                            break;
+
+                        case "response.completed":
+                            completedResponse = event.response as OpenAiResponseLike;
+                            break;
+                        case "response.failed":
+                            throw new Error(event.response?.error?.message ?? "OpenAI response failed");
+                        case "error":
+                            throw new Error(event.message ?? event?.message ?? "OpenAI stream error");
+                    }
+                }
+
+                if (!completedResponse) throw new Error("OpenAI did not return the final response.completed event.");
+
+                aiLog("debug", "openai.stream.completed", {
                     round,
                     duration: aiLogDuration(roundStartedAt),
-                    textChars: responseText.length,
-                    outputItems: response?.output?.length ?? 0,
+                    outputItems: completedResponse?.output?.length ?? 0,
                 });
-                const images = collectOpenAiResponseImages(response);
+
+                const images = collectOpenAiResponseImages(completedResponse);
                 if (images.length) {
                     await showOpenAiGeneratedImage(
                         streamMessage,
@@ -143,7 +354,7 @@ export async function runOpenAi(
                     );
                 }
 
-                const codeInterpreterCalls = collectOpenAiResponseCodeInterpreterCalls(response);
+                const codeInterpreterCalls = collectOpenAiResponseCodeInterpreterCalls(completedResponse);
                 if (codeInterpreterCalls.length) {
                     aiLog("info", "openai.code_interpreter_calls", {
                         round,
@@ -158,7 +369,7 @@ export async function runOpenAi(
                     });
                 }
 
-                const calls = adapter.extractToolCalls(response);
+                const calls = adapter.extractToolCalls(completedResponse);
                 aiLog(calls.length ? "info" : "success", calls.length ? "openai.tool_calls" : "openai.run.done", {
                     round,
                     duration: calls.length ? aiLogDuration(roundStartedAt) : aiLogDuration(runnerStartedAt),
@@ -175,7 +386,7 @@ export async function runOpenAi(
                     name: call.name,
                     argumentsText: call.argumentsText,
                 }));
-                const toolOutputs: Array<{type: "function_call_output"; call_id: string; output: string}> = [];
+                const toolOutputs: Array<{ type: "function_call_output"; call_id: string; output: string }> = [];
                 const toolResults = await executeToolBatchWithAdapter({
                     userId: msg.from?.id,
                     toolCalls,
@@ -220,221 +431,9 @@ export async function runOpenAi(
                     });
                 }
 
-                responseInput = [...responseInput, ...(response.output ?? []), ...toolOutputs];
+                responseInput = [...responseInput, ...(completedResponse.output ?? []), ...toolOutputs];
                 return {shouldContinue: true};
-            }
-
-            let completedResponse: OpenAiResponseLike | null = null;
-            const request = buildOpenAiResponsesRequest({
-                model: config.openAiChatTarget.model,
-                input: responseInput,
-                stream: true,
-                tools: requestTools as ResponseCreateParamsStreaming["tools"],
-            });
-            const response = await runSingleModelRequest({
-                execute: () => adapter.callModel(request, () => openAi.responses.create(request, {signal})),
-            }) as AsyncIterableStream<ResponseStreamEvent>;
-
-            aiLog("debug", "openai.stream.open", {round});
-
-            let localToolCalls: ToolCallData[] = [];
-            for await (const event of response) {
-                if (signal.aborted) throw new Error("Aborted");
-
-                switch (event.type) {
-                    case "response.output_text.delta":
-                        streamMessage.append(adapter.extractTextDelta(event));
-                        break;
-                    case "response.image_generation_call.in_progress":
-                        streamMessage.setStatus(Environment.startingImageGenText);
-                        await streamMessage.flush();
-                        break;
-                    case "response.image_generation_call.generating":
-                        streamMessage.setStatus(Environment.imageGenText);
-                        await streamMessage.flush();
-                        break;
-                    case "response.image_generation_call.partial_image": {
-                        const iteration = (event.partial_image_index ?? 0) + 1;
-                        await showOpenAiGeneratedImage(
-                            streamMessage,
-                            sourceMessage,
-                            event.partial_image_b64,
-                            `partial_${round}_${iteration}`,
-                            Environment.getPartialImageGenText(iteration, OPENAI_IMAGE_PARTIALS),
-                            false,
-                        );
-                        break;
-                    }
-                    case "response.image_generation_call.completed":
-                        streamMessage.setStatus(Environment.finalizingImageGenText);
-                        await streamMessage.flush();
-                        break;
-                    case "response.file_search_call.in_progress":
-                    case "response.file_search_call.searching":
-                        streamMessage.setStatus(Environment.getUseToolText(["file_search"]));
-                        await streamMessage.flush();
-                        break;
-                    case "response.file_search_call.completed":
-                        streamMessage.clearStatus();
-                        await streamMessage.flush();
-                        break;
-                    case "response.code_interpreter_call.in_progress":
-                    case "response.code_interpreter_call.interpreting":
-                        streamMessage.setStatus(Environment.getUseToolText(["code_interpreter"]));
-                        await streamMessage.flush();
-                        break;
-                    case "response.code_interpreter_call.completed":
-                        streamMessage.clearStatus();
-                        await streamMessage.flush();
-                        break;
-                    case "response.code_interpreter_call_code.delta":
-                    case "response.code_interpreter_call_code.done":
-                        break;
-                    case "response.output_item.added":
-                        {
-                            const streamedCalls = adapter.extractStreamingToolCalls(event);
-                            if (streamedCalls.length) {
-                                localToolCalls.push(...streamedCalls);
-                            }
-                            aiLog("info", "openai.stream.tool_call.added", {
-                                round,
-                                toolCalls: localToolCalls.map(aiLogToolCall)
-                            });
-                            streamMessage.setStatus(Environment.getUseToolText(localToolCalls));
-                            await streamMessage.flush();
-                        }
-                        break;
-                    case "response.output_item.done":
-                        if (event.item.type === "function_call" && event.item.name) {
-                            const item = event.item as OpenAiResponseOutputItem & { id?: string };
-                            const itemId = openAiResponseItemCallId(item);
-                            const index = localToolCalls.findIndex(c => c.id === itemId);
-                            if (index !== -1) {
-                                localToolCalls.splice(index, 1);
-                                if (localToolCalls.length === 0) {
-                                    streamMessage.clearStatus();
-                                } else {
-                                    streamMessage.setStatus(Environment.getUseToolText(localToolCalls));
-                                }
-                                await streamMessage.flush();
-                            }
-                        }
-                        break;
-                    case "response.function_call_arguments.delta":
-                        break;
-                    case "response.function_call_arguments.done":
-                        break;
-
-                    case "response.completed":
-                        completedResponse = event.response as OpenAiResponseLike;
-                        break;
-                    case "response.failed":
-                        throw new Error(event.response?.error?.message ?? "OpenAI response failed");
-                    case "error":
-                        throw new Error(event.message ?? event?.message ?? "OpenAI stream error");
-                }
-            }
-
-            if (!completedResponse) throw new Error("OpenAI did not return the final response.completed event.");
-
-            aiLog("debug", "openai.stream.completed", {
-                round,
-                duration: aiLogDuration(roundStartedAt),
-                outputItems: completedResponse?.output?.length ?? 0,
-            });
-
-            const images = collectOpenAiResponseImages(completedResponse);
-            if (images.length) {
-                await showOpenAiGeneratedImage(
-                    streamMessage,
-                    sourceMessage,
-                    images[images.length - 1],
-                    `final_${round}`,
-                    Environment.getImageGenDoneText(config.openAiImageTarget.model),
-                    true,
-                );
-            }
-
-            const codeInterpreterCalls = collectOpenAiResponseCodeInterpreterCalls(completedResponse);
-            if (codeInterpreterCalls.length) {
-                aiLog("info", "openai.code_interpreter_calls", {
-                    round,
-                    duration: aiLogDuration(roundStartedAt),
-                    calls: codeInterpreterCalls.map(call => ({
-                        id: call.id,
-                        status: call.status,
-                        containerId: call.containerId,
-                        codeChars: call.code?.length ?? 0,
-                        outputItems: call.outputs.length,
-                    })),
-                });
-            }
-
-            const calls = adapter.extractToolCalls(completedResponse);
-            aiLog(calls.length ? "info" : "success", calls.length ? "openai.tool_calls" : "openai.run.done", {
-                round,
-                duration: calls.length ? aiLogDuration(roundStartedAt) : aiLogDuration(runnerStartedAt),
-                calls: calls.map(call => ({
-                    id: call.id,
-                    name: call.name,
-                    arguments: safeJsonParseObject(call.argumentsText)
-                })),
-            });
-            if (!calls.length) return {shouldContinue: false};
-
-            const toolCalls = calls.map(call => ({
-                id: call.id,
-                name: call.name,
-                argumentsText: call.argumentsText,
-            }));
-            const toolOutputs: Array<{type: "function_call_output"; call_id: string; output: string}> = [];
-            const toolResults = await executeToolBatchWithAdapter({
-                userId: msg.from?.id,
-                toolCalls,
-                streamMessage,
-                toolContext: {
-                    ...toolContext,
-                    provider: AiProvider.OPENAI,
-                    runtimeTarget: config.openAiChatTarget,
-                },
-                toolMemory,
-                adapter,
-                appendTargets: [toolOutputs],
-            });
-
-            const uploadFilesResult = await tryToUploadFiles(msg, toolResults);
-            if (uploadFilesResult.found) {
-                if (!uploadFilesResult.uploaded) {
-                    const old = toolOutputs[uploadFilesResult.toolIndex];
-                    const callId = old?.call_id;
-                    if (uploadFilesResult.toolIndex >= 0) {
-                        delete toolOutputs[uploadFilesResult.toolIndex];
-                    }
-                    if (callId) {
-                        toolOutputs.push({
-                            type: "function_call_output" as const,
-                            call_id: callId,
-                            output: "Error: " + uploadFilesResult.error
-                        });
-                    }
-                }
-            }
-
-            const continuation = decideToolLoopContinuation({
-                round,
-                maxRounds: MAX_TOOL_ROUNDS,
-                toolCalls: calls,
-            });
-            if (!continuation.continue && continuation.reason === "max_rounds_reached") {
-                aiLog("warn", "openai.tool_loop.max_rounds_reached", {
-                    round,
-                    maxRounds: MAX_TOOL_ROUNDS,
-                });
-            }
-
-            responseInput = [...responseInput, ...(completedResponse.output ?? []), ...toolOutputs];
-            return {shouldContinue: true};
-        },
+            },
         });
     } finally {
         if (ownsDocumentRag) {

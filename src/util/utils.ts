@@ -27,7 +27,7 @@ import {UserStore} from "../common/user-store.js";
 import fs from "node:fs";
 import path from "node:path";
 import {MessageStore} from "../common/message-store.js";
-import {filterUserInputStoredAttachments} from "../common/attachment-visibility.js";
+import {filterUserVisibleStoredAttachments} from "../common/attachment-visibility.js";
 import {SystemInfo} from "../commands/system-info.js";
 import {PrefixResponse} from "../commands/prefix-response.js";
 import {ChatCommand} from "../base/chat-command.js";
@@ -40,7 +40,12 @@ import {AiDownloadedFile} from "../ai/telegram-attachments.js";
 import {runUnifiedAi} from "../ai/unified-ai-runner.js";
 import {enqueueTelegramApiCall} from "./telegram-api-queue.js";
 import {AsyncSemaphore, KeyedAsyncLock} from "./async-lock.js";
-import {resolveEffectiveAiProviderForUser, resolveInterfaceLocaleForUser} from "../common/user-ai-settings.js";
+import {
+    resolveAiVoiceReactionModeForUser,
+    resolveEffectiveAiProviderForUser,
+    resolveInterfaceLocaleForUser,
+    shouldReactToVoiceMessage,
+} from "../common/user-ai-settings.js";
 import {Localization} from "../common/localization.js";
 import {createOllamaClient, resolveAiRuntimeTarget} from "../ai/ai-runtime-target.js";
 import {RandomUtils} from "./random-utils.js";
@@ -536,689 +541,25 @@ export const delay = (ms: number, signal?: AbortSignal): Promise<void> =>
         }
     });
 
-const MARKDOWN_V2_RESERVED_RE = /([\\_*\[\]()~`>#+\-=|{}.!])/g;
-
-// const TOKEN_PREFIX = "\uE000TG_MD_V2_";
-// const TOKEN_SUFFIX = "\uE001";
-// const TOKEN_RE = /\uE000TG_MD_V2_(\d+)\uE001/g;
-
-// type TokenHit = {
-//     key: string;
-//     end: number;
-// };
-
-// type InlineStyleKind =
-//     | "bold"
-//     | "italic"
-//     | "underline"
-//     | "strikethrough"
-//     | "spoiler";
-
-// type InlineStyle = {
-//     inputDelimiter: string;
-//     outputDelimiter: string;
-//     kind: InlineStyleKind;
-// };
-
-// class TelegramMarkdownV2TokenStore {
-//     private readonly tokens: string[] = [];
-//
-//     add(value: string): string {
-//         const key = `${TOKEN_PREFIX}${this.tokens.length}${TOKEN_SUFFIX}`;
-//         this.tokens.push(value);
-//         return key;
-//     }
-//
-//     readAt(s: string, index: number): TokenHit | null {
-//         if (!s.startsWith(TOKEN_PREFIX, index)) {
-//             return null;
-//         }
-//
-//         const idStart = index + TOKEN_PREFIX.length;
-//         const idEnd = s.indexOf(TOKEN_SUFFIX, idStart);
-//
-//         if (idEnd === -1) {
-//             return null;
-//         }
-//
-//         const rawId = s.slice(idStart, idEnd);
-//
-//         if (!/^\d+$/.test(rawId)) {
-//             return null;
-//         }
-//
-//         return {
-//             key: s.slice(index, idEnd + TOKEN_SUFFIX.length),
-//             end: idEnd + TOKEN_SUFFIX.length,
-//         };
-//     }
-//
-//     restore(s: string): string {
-//         return s.replace(TOKEN_RE, (match, rawId) => {
-//             return this.tokens[Number(rawId)] ?? match;
-//         });
-//     }
-// }
-
-export function escapePlainMarkdownV2(s: string): string {
-    return s.replace(MARKDOWN_V2_RESERVED_RE, "\\$1");
-}
-
-export function escapeCodeMarkdownV2(s: string): string {
-    return s.replace(/[\\`]/g, "\\$&");
-}
-
 export function buildCancelledGenerationText(baseText: string, provider: string, limit: number = 4096): string {
-    const cancellationBlock = `\`\`\`${Environment.getCancelledText(provider)}\n\`\`\``;
+    const cancellationText = Environment.getCancelledText(provider);
     const separator = "\n\n";
     const trimmedBase = baseText.trim();
 
-    // Return regular Markdown, not already escaped MarkdownV2.
-    // Final escaping must happen exactly once right before sending to Telegram.
     if (!trimmedBase.length) {
-        return cancellationBlock;
+        return cancellationText;
     }
 
-    const fullText = `${trimmedBase}${separator}${cancellationBlock}`;
+    const fullText = `${trimmedBase}${separator}${cancellationText}`;
     if (fullText.length <= limit) {
         return fullText;
     }
 
-    const maxBaseLength = Math.max(0, limit - cancellationBlock.length - separator.length - 3);
+    const maxBaseLength = Math.max(0, limit - cancellationText.length - separator.length - 3);
     const truncatedBase = trimmedBase.slice(0, maxBaseLength).trimEnd();
 
-    return `${truncatedBase}...${separator}${cancellationBlock}`;
+    return `${truncatedBase}...${separator}${cancellationText}`;
 }
-
-
-export function escapeLinkUrlMarkdownV2(s: string): string {
-    return s.replace(/[\\)]/g, "\\$&");
-}
-
-// function normalizeLineEndings(s: string): string {
-//     return s.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-// }
-
-// function stripOneOuterNewline(s: string): string {
-//     return s.replace(/^\n/, "").replace(/\n$/, "");
-// }
-
-// function normalizeCodeLanguage(lang: string | undefined): string {
-//     const trimmed = lang?.trim() ?? "";
-//     return /^[a-zA-Z0-9_-]+$/.test(trimmed) ? trimmed : "";
-// }
-
-// function renderCodeBlockMarkdownV2(code: string, lang?: string): string {
-//     const safeLang = normalizeCodeLanguage(lang);
-//     const safeCode = escapeCodeMarkdownV2(stripOneOuterNewline(code));
-//     return "```" + safeLang + "\n" + safeCode + "\n```";
-// }
-
-// function renderInlineCodeMarkdownV2(code: string): string {
-//     return "`" + escapeCodeMarkdownV2(code) + "`";
-// }
-
-// function protectFencedCodeBlocks(
-//     s: string,
-//     store: TelegramMarkdownV2TokenStore,
-// ): string {
-//     return s.replace(/```([a-zA-Z0-9_-]*)[^\S\n]*\n?([\s\S]*?)```/g, (_full, lang: string, code: string) => {
-//         return store.add(renderCodeBlockMarkdownV2(code, lang));
-//     });
-// }
-
-// function findClosingSquareBracket(s: string, from: number): number {
-//     for (let i = from; i < s.length; i++) {
-//         if (s[i] === "\\") {
-//             i++;
-//             continue;
-//         }
-//
-//         if (s[i] === "\n") {
-//             return -1;
-//         }
-//
-//         if (s[i] === "]") {
-//             return i;
-//         }
-//     }
-//
-//     return -1;
-// }
-
-// function findClosingParen(s: string, from: number): number {
-//     let depth = 1;
-//
-//     for (let i = from; i < s.length; i++) {
-//         const ch = s[i];
-//
-//         if (ch === "\\") {
-//             i++;
-//             continue;
-//         }
-//
-//         if (ch === "\n") {
-//             return -1;
-//         }
-//
-//         if (ch === "(") {
-//             depth++;
-//             continue;
-//         }
-//
-//         if (ch === ")") {
-//             depth--;
-//
-//             if (depth === 0) {
-//                 return i;
-//             }
-//         }
-//     }
-//
-//     return -1;
-// }
-
-// function parseBracketParen(
-//     s: string,
-//     openBracketIndex: number,
-// ): { label: string; url: string; end: number } | null {
-//     if (s[openBracketIndex] !== "[") {
-//         return null;
-//     }
-//
-//     const closeBracket = findClosingSquareBracket(s, openBracketIndex + 1);
-//
-//     if (closeBracket === -1 || s[closeBracket + 1] !== "(") {
-//         return null;
-//     }
-//
-//     const closeParen = findClosingParen(s, closeBracket + 2);
-//
-//     if (closeParen === -1) {
-//         return null;
-//     }
-//
-//     return {
-//         label: s.slice(openBracketIndex + 1, closeBracket),
-//         url: s.slice(closeBracket + 2, closeParen),
-//         end: closeParen + 1,
-//     };
-// }
-
-// function unescapeMarkdownLabel(s: string): string {
-//     return s.replace(/\\([\\\[\]])/g, "$1");
-// }
-
-// function unescapeMarkdownUrl(s: string): string {
-//     return s.replace(/\\([\\)])/g, "$1");
-// }
-
-// function parseQueryParam(query: string, key: string): string | undefined {
-//     for (const part of query.split("&")) {
-//         const eq = part.indexOf("=");
-//
-//         if (eq === -1) {
-//             if (part === key) {
-//                 return "";
-//             }
-//
-//             continue;
-//         }
-//
-//         const paramKey = part.slice(0, eq);
-//         const paramValue = part.slice(eq + 1);
-//
-//         if (paramKey === key) {
-//             return paramValue;
-//         }
-//     }
-//
-//     return undefined;
-// }
-
-// export function isValidTelegramDateTimeFormat(format: string): boolean {
-//     return /^(?:r|w?[dD]?[tT]?)$/.test(format);
-// }
-
-// function isValidTelegramTimeUrl(url: string): boolean {
-//     const match = /^tg:\/\/time\?(.+)$/i.exec(url.trim());
-//
-//     if (!match) {
-//         return false;
-//     }
-//
-//     const query = match[1];
-//     const unix = parseQueryParam(query, "unix");
-//     const format = parseQueryParam(query, "format");
-//
-//     if (!unix || !/^-?\d+$/.test(unix)) {
-//         return false;
-//     }
-//
-//     return format === undefined || isValidTelegramDateTimeFormat(format);
-// }
-
-// function isValidTelegramEmojiUrl(url: string): boolean {
-//     return /^tg:\/\/emoji\?id=\d+$/i.test(url.trim());
-// }
-
-// function isTelegramSpecialEntityUrl(url: string): boolean {
-//     return isValidTelegramEmojiUrl(url) || isValidTelegramTimeUrl(url);
-// }
-
-// function renderTelegramSpecialEntityMarkdownV2(label: string, url: string): string {
-//     return `![${escapePlainMarkdownV2(label)}](${escapeLinkUrlMarkdownV2(url)})`;
-// }
-
-// function renderInlineLinkMarkdownV2(label: string, url: string): string {
-//     const safeLabel = label.trim().length > 0 ? label : url;
-//     return `[${escapePlainMarkdownV2(safeLabel)}](${escapeLinkUrlMarkdownV2(url)})`;
-// }
-
-// function findInlineCodeEnd(s: string, from: number): number {
-//     for (let i = from; i < s.length; i++) {
-//         if (s[i] === "\n") {
-//             return -1;
-//         }
-//
-//         if (s[i] === "`") {
-//             return i;
-//         }
-//     }
-//
-//     return -1;
-// }
-
-// function protectInlineEntities(
-//     s: string,
-//     store: TelegramMarkdownV2TokenStore,
-// ): string {
-//     let result = "";
-//     let i = 0;
-//
-//     while (i < s.length) {
-//         const token = store.readAt(s, i);
-//
-//         if (token) {
-//             result += token.key;
-//             i = token.end;
-//             continue;
-//         }
-//
-//         if (s.startsWith("![", i)) {
-//             const parsed = parseBracketParen(s, i + 1);
-//
-//             if (parsed) {
-//                 const label = unescapeMarkdownLabel(parsed.label);
-//                 const url = unescapeMarkdownUrl(parsed.url.trim());
-//
-//                 if (isTelegramSpecialEntityUrl(url)) {
-//                     result += store.add(renderTelegramSpecialEntityMarkdownV2(label, url));
-//                 } else {
-//                     result += label.trim().length > 0 ? `${label}: ${url}` : url;
-//                 }
-//
-//                 i = parsed.end;
-//                 continue;
-//             }
-//         }
-//
-//         if (s[i] === "[") {
-//             const parsed = parseBracketParen(s, i);
-//
-//             if (parsed) {
-//                 const label = unescapeMarkdownLabel(parsed.label);
-//                 const url = unescapeMarkdownUrl(parsed.url.trim());
-//
-//                 if (url.length > 0) {
-//                     result += store.add(renderInlineLinkMarkdownV2(label, url));
-//                     i = parsed.end;
-//                     continue;
-//                 }
-//             }
-//         }
-//
-//         if (s[i] === "`") {
-//             const end = findInlineCodeEnd(s, i + 1);
-//
-//             if (end !== -1) {
-//                 result += store.add(renderInlineCodeMarkdownV2(s.slice(i + 1, end)));
-//                 i = end + 1;
-//                 continue;
-//             }
-//         }
-//
-//         result += s[i];
-//         i++;
-//     }
-//
-//     return result;
-// }
-
-// function isMarkdownTableSeparator(line: string): boolean {
-//     return /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
-// }
-
-// function looksLikeMarkdownTableRow(line: string): boolean {
-//     const trimmed = line.trim();
-//
-//     if (!trimmed.includes("|")) {
-//         return false;
-//     }
-//
-//     return !(trimmed.startsWith("||") && trimmed.endsWith("||"));
-// }
-
-// function splitMarkdownTableRow(line: string): string[] {
-//     const normalized = line.trim().replace(/^\|/, "").replace(/\|$/, "");
-//     const cells: string[] = [];
-//     let current = "";
-//
-//     for (let i = 0; i < normalized.length; i++) {
-//         const ch = normalized[i];
-//
-//         if (ch === "\\") {
-//             current += ch;
-//
-//             if (i + 1 < normalized.length) {
-//                 current += normalized[i + 1];
-//                 i++;
-//             }
-//
-//             continue;
-//         }
-//
-//         if (ch === "|") {
-//             cells.push(current.trim());
-//             current = "";
-//             continue;
-//         }
-//
-//         current += ch;
-//     }
-//
-//     cells.push(current.trim());
-//     return cells.filter(Boolean);
-// }
-
-// function normalizeMarkdownTables(s: string): string {
-//     const lines = s.split("\n");
-//     const result: string[] = [];
-//     let i = 0;
-//
-//     while (i < lines.length) {
-//         const current = lines[i];
-//         const next = lines[i + 1];
-//
-//         if (
-//             next !== undefined &&
-//             looksLikeMarkdownTableRow(current) &&
-//             isMarkdownTableSeparator(next)
-//         ) {
-//             const tableRows = [current];
-//             i += 2;
-//
-//             while (
-//                 i < lines.length &&
-//                 looksLikeMarkdownTableRow(lines[i]) &&
-//                 !isMarkdownTableSeparator(lines[i])
-//                 ) {
-//                 tableRows.push(lines[i]);
-//                 i++;
-//             }
-//
-//             for (const row of tableRows) {
-//                 const cells = splitMarkdownTableRow(row);
-//
-//                 if (cells.length > 0) {
-//                     result.push(cells.join(" — "));
-//                 }
-//             }
-//
-//             continue;
-//         }
-//
-//         result.push(current);
-//         i++;
-//     }
-//
-//     return result.join("\n");
-// }
-
-// function normalizeUnsupportedMarkdownLine(line: string): string {
-//     const headingMatch = /^\s*#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
-//
-//     if (headingMatch) {
-//         return `*${headingMatch[1].trim()}*`;
-//     }
-//
-//     if (/^\s*([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
-//         return "— — —";
-//     }
-//
-//     line = line.replace(/^(\s*)[-*+]\s+\[\s]\s+(?=\S)/i, "$1☐ ");
-//     line = line.replace(/^(\s*)[-*+]\s+\[[xX]]\s+(?=\S)/, "$1☑ ");
-//     line = line.replace(/^(\s*)[-*+]\s+(?=\S)/, "$1• ");
-//     line = line.replace(/^(\s*)(\d+)[.)]\s+(?=\S)/, "$1$2) ");
-//
-//     return line;
-// }
-
-// function normalizeUnsupportedMarkdown(s: string): string {
-//     return normalizeMarkdownTables(s)
-//         .split("\n")
-//         .map(normalizeUnsupportedMarkdownLine)
-//         .join("\n");
-// }
-
-// function isWhitespace(ch: string | undefined): boolean {
-//     return ch !== undefined && /\s/.test(ch);
-// }
-
-// function isWordChar(ch: string | undefined): boolean {
-//     return ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
-// }
-
-// function canOpenDelimiter(
-//     s: string,
-//     index: number,
-//     delimiter: string,
-//     kind: InlineStyleKind,
-// ): boolean {
-//     const before = s[index - 1];
-//     const after = s[index + delimiter.length];
-//
-//     if (after === undefined || isWhitespace(after)) {
-//         return false;
-//     }
-//
-//     return !((kind === "bold" || kind === "italic" || kind === "strikethrough") &&
-//         isWordChar(before) &&
-//         isWordChar(after));
-// }
-
-// function canCloseDelimiter(
-//     s: string,
-//     index: number,
-//     delimiter: string,
-//     kind: InlineStyleKind,
-// ): boolean {
-//     const before = s[index - 1];
-//     const after = s[index + delimiter.length];
-//
-//     if (before === undefined || isWhitespace(before)) {
-//         return false;
-//     }
-//
-//     return !((kind === "bold" || kind === "italic" || kind === "strikethrough") &&
-//         isWordChar(before) &&
-//         isWordChar(after));
-// }
-
-// function findClosingDelimiter(
-//     s: string,
-//     delimiter: string,
-//     from: number,
-//     kind: InlineStyleKind,
-//     store: TelegramMarkdownV2TokenStore,
-// ): number {
-//     for (let i = from; i < s.length; i++) {
-//         const token = store.readAt(s, i);
-//
-//         if (token) {
-//             i = token.end - 1;
-//             continue;
-//         }
-//
-//         if (s[i] === "\\") {
-//             i++;
-//             continue;
-//         }
-//
-//         if (s.startsWith(delimiter, i) && canCloseDelimiter(s, i, delimiter, kind)) {
-//             return i;
-//         }
-//     }
-//
-//     return -1;
-// }
-
-// function formatInlineMarkdownV2(
-//     s: string,
-//     store: TelegramMarkdownV2TokenStore,
-// ): string {
-//     const styles: InlineStyle[] = [
-//         {inputDelimiter: "||", outputDelimiter: "||", kind: "spoiler"},
-//         {inputDelimiter: "__", outputDelimiter: "__", kind: "underline"},
-//         {inputDelimiter: "**", outputDelimiter: "*", kind: "bold"},
-//         {inputDelimiter: "~~", outputDelimiter: "~", kind: "strikethrough"},
-//         {inputDelimiter: "*", outputDelimiter: "*", kind: "bold"},
-//         {inputDelimiter: "_", outputDelimiter: "_", kind: "italic"},
-//         {inputDelimiter: "~", outputDelimiter: "~", kind: "strikethrough"},
-//     ];
-//
-//     let result = "";
-//     let i = 0;
-//
-//     while (i < s.length) {
-//         const token = store.readAt(s, i);
-//
-//         if (token) {
-//             result += token.key;
-//             i = token.end;
-//             continue;
-//         }
-//
-//         if (s[i] === "\\" && i + 1 < s.length) {
-//             result += escapePlainMarkdownV2(s[i + 1]);
-//             i += 2;
-//             continue;
-//         }
-//
-//         let handled = false;
-//
-//         for (const style of styles) {
-//             const delimiter = style.inputDelimiter;
-//
-//             if (!s.startsWith(delimiter, i)) {
-//                 continue;
-//             }
-//
-//             if (!canOpenDelimiter(s, i, delimiter, style.kind)) {
-//                 continue;
-//             }
-//
-//             const end = findClosingDelimiter(
-//                 s,
-//                 delimiter,
-//                 i + delimiter.length,
-//                 style.kind,
-//                 store,
-//             );
-//
-//             if (end === -1) {
-//                 continue;
-//             }
-//
-//             const content = s.slice(i + delimiter.length, end);
-//
-//             if (content.length === 0) {
-//                 continue;
-//             }
-//
-//             result +=
-//                 style.outputDelimiter +
-//                 formatInlineMarkdownV2(content, store) +
-//                 style.outputDelimiter;
-//
-//             i = end + delimiter.length;
-//             handled = true;
-//             break;
-//         }
-//
-//         if (handled) {
-//             continue;
-//         }
-//
-//         result += escapePlainMarkdownV2(s[i]);
-//         i++;
-//     }
-//
-//     return result;
-// }
-
-// function renderMarkdownV2Line(
-//     line: string,
-//     store: TelegramMarkdownV2TokenStore,
-// ): string {
-//     if (line.startsWith("**>")) {
-//         let content = line.slice(3).replace(/^\s?/, "");
-//         const isExpandableEnd = content.endsWith("||");
-//
-//         if (isExpandableEnd) {
-//             content = content.slice(0, -2);
-//         }
-//
-//         return `**>${formatInlineMarkdownV2(content, store)}${isExpandableEnd ? "||" : ""}`;
-//     }
-//
-//     if (line.startsWith(">")) {
-//         const content = line.slice(1).replace(/^\s?/, "");
-//
-//         if (!content.trim()) {
-//             return ">";
-//         }
-//
-//         return ">" + formatInlineMarkdownV2(content, store);
-//     }
-//
-//     return formatInlineMarkdownV2(line, store);
-// }
-
-// function renderMarkdownV2(
-//     s: string,
-//     store: TelegramMarkdownV2TokenStore,
-// ): string {
-//     return s
-//         .split("\n")
-//         .map(line => renderMarkdownV2Line(line, store))
-//         .join("\n");
-// }
-
-// export function escapeMarkdownV2Text(input: string): string {
-//     const store = new TelegramMarkdownV2TokenStore();
-//
-//     let s = normalizeLineEndings(input);
-//
-//     s = protectFencedCodeBlocks(s, store);
-//     s = protectInlineEntities(s, store);
-//     s = normalizeUnsupportedMarkdown(s);
-//     s = renderMarkdownV2(s, store);
-//     s = s.replace(/\n{3,}/g, "\n\n").trim();
-//     s = store.restore(s);
-//
-//     return s.trim();
-// }
 
 export async function getFileUrl(fileId: string): Promise<string> {
     const file = await bot.getFile({file_id: fileId});
@@ -1489,7 +830,7 @@ export async function collectReplyChainText(options: ReplyChainOptions): Promise
             const imageNames = await loadImagesIfExists(msg);
             const messageDownloads = includeDownloads ? downloads : [];
             const storedAttachments = isStoredMessage(msg)
-                ? filterUserInputStoredAttachments(msg.attachments ?? []).filter(attachment => fs.existsSync(attachment.cachePath))
+                ? filterUserVisibleStoredAttachments(msg.attachments ?? []).filter(attachment => fs.existsSync(attachment.cachePath))
                 : [];
             const storedImageAttachments = storedAttachments.filter(attachment => attachment.kind === "image");
 
@@ -2247,6 +1588,7 @@ export async function processNewMessage(msg: Message, isGuest?: boolean): Promis
         const cmd = searchChatCommand(commands, cmdText);
         const executed = await executeChatCommand(cmd, msg, cmdText);
 
+        const hasVoiceLikeAttachment = !!msg.voice || !!msg.video_note;
         const hasAudioAttachment = !!msg.voice || !!msg.audio || !!msg.document?.mime_type?.startsWith("audio/")
             || !!msg.video_note;
         const hasImageAttachment = !!msg.photo?.length || !!msg.document?.mime_type?.startsWith("image/");
@@ -2261,6 +1603,17 @@ export async function processNewMessage(msg: Message, isGuest?: boolean): Promis
 
         if (!cmdText && !hasAudioAttachment && !hasImageAttachment) {
             messageLogger.debug("message.skipped.empty", {chatId: msg.chat.id, messageId: msg.message_id});
+            return;
+        }
+
+        const isReplyToBot = !!msg.reply_to_message && msg.reply_to_message.from?.id === botUser.id;
+        const voiceReactionMode = hasVoiceLikeAttachment ? await resolveAiVoiceReactionModeForUser(from.id) : undefined;
+        const shouldReactToVoice = voiceReactionMode
+            ? shouldReactToVoiceMessage(voiceReactionMode, msg.chat.type, isReplyToBot)
+            : true;
+
+        if (!shouldReactToVoice) {
+            messageLogger.debug("message.skipped.voice_reaction_scope", {chatId: msg.chat.id, messageId: msg.message_id});
             return;
         }
 
@@ -2283,7 +1636,6 @@ export async function processNewMessage(msg: Message, isGuest?: boolean): Promis
                 return;
             }
 
-            const isReplyToBot = !!msg.reply_to_message && msg.reply_to_message.from?.id === botUser.id;
             const hasPrefix = startsWithPrefix;
             const hasBotMention = !!msg.entities?.some(entity => {
                 if (entity.type !== "mention") return false;

@@ -13,6 +13,7 @@ import {pythonInterpreterTool} from "./python-interpretator.js";
 import {beginFileWriteTool, cancelFileWriteTool, copyPathTool, createDirectoryTool, createFileTool, deletePathTool, editFilePatchTool, fileToolsToolPrompt, finishFileWriteTool, listDirectoryTool, readFileTool, renamePathTool, searchFilesTool, sendFileAsAttachmentTool, updateFileTool, writeFileChunkTool} from "./files.js";
 import {memoryToolPrompt, memoryTools} from "./user-memory.js";
 import {getMcpToolHandlers, getMcpToolPrompts, getMcpTools} from "../mcp/mcp-registry.js";
+import {getBuiltinMcpExportToolHandlers, getBuiltinMcpExportTools} from "../mcp/mcp-export-registry.js";
 
 export const defaultTools: AiTool[] = [
     getCurrentDateTimeTool,
@@ -51,15 +52,11 @@ export const getTools = (forCreator?: boolean) => {
     const mcpTools = getMcpTools();
 
     if (Environment.DISABLE_LOCAL_TOOLS) {
-        return mcpTools.filter(tool => isExternalMcpToolName(tool.function.name));
+        return mcpTools;
     }
 
-    return mcpTools.filter(tool => {
+    const builtinTools = getBuiltinMcpExportTools().filter(tool => {
         const toolName = tool.function.name;
-
-        if (isExternalMcpToolName(toolName)) {
-            return true;
-        }
 
         if (toolName === WEB_SEARCH_TOOL_NAME) {
             return Boolean(Environment.BRAVE_SEARCH_API_KEY);
@@ -83,10 +80,19 @@ export const getTools = (forCreator?: boolean) => {
 
         return true;
     });
+
+    return [...builtinTools, ...mcpTools];
 };
 
 export const getToolHandlers = () => {
-    return getMcpToolHandlers();
+    if (Environment.DISABLE_LOCAL_TOOLS) {
+        return getMcpToolHandlers();
+    }
+
+    return {
+        ...getBuiltinMcpExportToolHandlers(),
+        ...getMcpToolHandlers(),
+    };
 };
 
 export function getToolPrompts(toolNames: string[]): string[] {
@@ -95,7 +101,7 @@ export function getToolPrompts(toolNames: string[]): string[] {
     }
 
     const prompts: string[] = [];
-    const memoryToolNames = new Set(memoryTools.map(tool => tool.function.name));
+    const memoryToolNames = new Set<string>(memoryTools.map(tool => tool.function.name));
     let memoryPromptAdded = false;
 
     for (const toolName of toolNames) {

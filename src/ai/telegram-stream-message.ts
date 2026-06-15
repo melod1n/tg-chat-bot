@@ -10,18 +10,19 @@ import fs from "node:fs";
 import path from "node:path";
 import {StoredAttachment, StoredAttachmentKind} from "../model/stored-attachment";
 import {StoredMessage} from "../model/stored-message";
-import {prepareTelegramMarkdownV2} from "../util/markdown-v2-renderer";
 import {AiProvider} from "../model/ai-provider";
 import {AI_IMAGE_OUTPUT_MODE_DOCUMENT, UserAiImageOutputMode} from "../common/user-ai-settings";
 import {PIPELINE_ATTACHMENT_LIMIT_BYTES} from "./user-request-pipeline";
 import {recordToolCall} from "../common/ai-observability.js";
 import {shouldRenderStreamStatus} from "./stream-status-throttle.js";
+import {TelegramRawRichMessageApi} from "../util/telegram-raw-rich-message-api";
 
 const TELEGRAM_LIMIT = 4096;
 const TELEGRAM_CAPTION_LIMIT = 1024;
 const TELEGRAM_PHOTO_LIMIT_BYTES = 10 * 1024 * 1024;
 const EDIT_INTERVAL_MS = 4500;
 const logger = appLogger.child("telegram-stream-message");
+const rawRichMessageApi = new TelegramRawRichMessageApi();
 
 export type TelegramArtifactFile = {
     kind: "image" | "file";
@@ -161,7 +162,7 @@ export class TelegramStreamMessage {
         this.renderedStatus = initialStatus;
         this.lastRenderedStatusAt = Date.now();
         const rawText = this.visibleText();
-        const formatted = prepareTelegramMarkdownV2(rawText, {mode: "draft"});
+        const formatted = formatTelegramMarkdownV2(rawText, Environment.waitThinkText);
 
         if (this.targetMessage) {
             this.waitMessage = this.targetMessage;
@@ -173,7 +174,7 @@ export class TelegramStreamMessage {
                         chat_id: this.targetMessage!.chat.id,
                         message_id: this.targetMessage!.message_id,
                         text: formatted,
-                        parse_mode: "MarkdownV2",
+                        parse_mode: TELEGRAM_MARKDOWN_V2_PARSE_MODE,
                         reply_markup: this.keyboard(),
                     }),
                     {
@@ -198,18 +199,54 @@ export class TelegramStreamMessage {
                     return this.waitMessage;
                 }
 
+                if (isMarkupFailed(e as Error)) {
+                    try {
+                        const result = await enqueueTelegramApiCall(
+                            () => bot.editMessageText({
+                                chat_id: this.targetMessage!.chat.id,
+                                message_id: this.targetMessage!.message_id,
+                                text: this.plainTextFallback(rawText),
+                                reply_markup: this.keyboard(),
+                            }),
+                            {
+                                method: "editMessageText",
+                                chatId: this.targetMessage.chat.id,
+                                chatType: this.targetMessage.chat.type,
+                            }
+                        );
+                        if (result && result !== true) this.waitMessage = result;
+                        this.mediaMode = false;
+                        this.lastSent = rawText;
+                        await this.store();
+                        this.startFlushTimer();
+                        return this.waitMessage;
+                    } catch (fallbackError) {
+                        logError(fallbackError instanceof Error ? fallbackError : String(fallbackError));
+                    }
+                }
+
                 logError(e instanceof Error ? e : message);
                 this.waitMessage = null;
                 this.mediaMode = false;
             }
         }
 
-        this.waitMessage = await replyToMessage({
-            message: this.sourceMessage,
-            text: formatted,
-            reply_markup: this.keyboard(),
-            parse_mode: "MarkdownV2"
-        });
+        try {
+            this.waitMessage = await replyToMessage({
+                message: this.sourceMessage,
+                text: formatted,
+                parse_mode: TELEGRAM_MARKDOWN_V2_PARSE_MODE,
+                reply_markup: this.keyboard(),
+            });
+        } catch (e) {
+            if (!isMarkupFailed(e as Error)) throw e;
+
+            this.waitMessage = await replyToMessage({
+                message: this.sourceMessage,
+                text: this.plainTextFallback(rawText),
+                reply_markup: this.keyboard(),
+            });
+        }
         this.lastSent = rawText;
         this.startFlushTimer();
         return this.waitMessage;
@@ -301,6 +338,7 @@ export class TelegramStreamMessage {
     }
 
     private async flushUnsafe(replyMarkup: InlineKeyboardMarkup | null = this.keyboard(), end?: boolean): Promise<void> {
+        if (!this.stream && !end) return;
         if (!this.waitMessage && this.stream) return;
 
         this.syncRenderedStatus(!!end);
@@ -312,7 +350,7 @@ export class TelegramStreamMessage {
             return;
         }
 
-        const formatted = prepareTelegramMarkdownV2(next, {mode: end ? "final" : "draft"});
+        const formatted = formatTelegramMarkdownV2(next, Environment.waitThinkText);
 
         if (next === this.lastSent && replyMarkup !== null) {
             if (end) await this.updateKeyboard(replyMarkup);
@@ -320,6 +358,41 @@ export class TelegramStreamMessage {
         }
 
         try {
+            if (end && !this.mediaMode) {
+                try {
+                    if (!this.stream && !this.waitMessage) {
+                        if (!this.isGuest) {
+                            this.waitMessage = await rawRichMessageApi.sendRichReply({
+                                chatId: this.sourceMessage.chat.id,
+                                chatType: this.sourceMessage.chat.type,
+                                replyToMessageId: this.sourceMessage.message_id,
+                                text: next,
+                            });
+                        }
+                    } else if (this.waitMessage) {
+                        const result = await rawRichMessageApi.editMessageText({
+                            chatId: this.waitMessage.chat.id,
+                            chatType: this.waitMessage.chat.type,
+                            messageId: this.waitMessage.message_id,
+                            text: next,
+                            replyMarkup: replyMarkup ?? this.emptyKeyboard(),
+                        });
+                        if (result && result !== true) this.waitMessage = result;
+                    }
+
+                    if ((!this.stream && !this.isGuest) || this.waitMessage) {
+                        if (shouldRemoveKeyboard) await this.removeKeyboard();
+                        this.lastSent = next;
+                        return;
+                    }
+                } catch (richError) {
+                    logger.warn("rich_text_fallback", {
+                        requestId: this.cancelRequestId,
+                        error: richError instanceof Error ? richError.message : String(richError),
+                    });
+                }
+            }
+
             if (!this.stream && end && !this.waitMessage) {
                 if (this.isGuest) {
                     // await enqueueTelegramApiCall(() => bot.answerGuestQuery({
@@ -331,7 +404,7 @@ export class TelegramStreamMessage {
                     await replyToMessage({
                         message: this.sourceMessage,
                         text: formatted,
-                        parse_mode: "MarkdownV2",
+                        parse_mode: TELEGRAM_MARKDOWN_V2_PARSE_MODE,
                     });
                 }
             } else {
@@ -342,7 +415,7 @@ export class TelegramStreamMessage {
                                 chat_id: this.waitMessage!.chat.id,
                                 message_id: this.waitMessage!.message_id,
                                 caption: formatted,
-                                parse_mode: "MarkdownV2",
+                                parse_mode: TELEGRAM_MARKDOWN_V2_PARSE_MODE,
                                 reply_markup: replyMarkup ?? this.emptyKeyboard(),
                             }),
                             {
@@ -356,7 +429,7 @@ export class TelegramStreamMessage {
                                 chat_id: this.waitMessage!.chat.id,
                                 message_id: this.waitMessage!.message_id,
                                 text: formatted,
-                                parse_mode: "MarkdownV2",
+                                parse_mode: TELEGRAM_MARKDOWN_V2_PARSE_MODE,
                                 reply_markup: replyMarkup ?? this.emptyKeyboard(),
                             }),
                             {
@@ -376,6 +449,52 @@ export class TelegramStreamMessage {
                 await this.removeKeyboard();
                 this.lastSent = next;
                 return;
+            }
+            if (isMarkupFailed(e as Error)) {
+                try {
+                    if (!this.stream && end && !this.waitMessage) {
+                        if (!this.isGuest) {
+                            await replyToMessage({
+                                message: this.sourceMessage,
+                                text: this.plainTextFallback(next),
+                            });
+                        }
+                    } else if (this.waitMessage) {
+                        const result = this.mediaMode
+                            ? await enqueueTelegramApiCall(
+                                () => bot.editMessageCaption({
+                                    chat_id: this.waitMessage!.chat.id,
+                                    message_id: this.waitMessage!.message_id,
+                                    caption: this.plainTextFallback(next),
+                                    reply_markup: replyMarkup ?? this.emptyKeyboard(),
+                                }),
+                                {
+                                    method: "editMessageCaption",
+                                    chatId: this.waitMessage.chat.id,
+                                    chatType: this.waitMessage.chat.type,
+                                }
+                            )
+                            : await enqueueTelegramApiCall(
+                                () => bot.editMessageText({
+                                    chat_id: this.waitMessage!.chat.id,
+                                    message_id: this.waitMessage!.message_id,
+                                    text: this.plainTextFallback(next),
+                                    reply_markup: replyMarkup ?? this.emptyKeyboard(),
+                                }),
+                                {
+                                    method: "editMessageText",
+                                    chatId: this.waitMessage.chat.id,
+                                    chatType: this.waitMessage.chat.type,
+                                }
+                            );
+                        if (result && result !== true) this.waitMessage = result;
+                    }
+                    if (shouldRemoveKeyboard) await this.removeKeyboard();
+                    this.lastSent = next;
+                    return;
+                } catch (fallbackError) {
+                    logError(fallbackError instanceof Error ? fallbackError : String(fallbackError));
+                }
             }
             if (!this.isMessageNotModified(message)) logError(e instanceof Error ? e : message);
         }
@@ -412,20 +531,40 @@ export class TelegramStreamMessage {
             try {
                 this.waitMessage = useDocument
                     ? await this.sendImageAsDocument(upload!, next)
-                    : await enqueueTelegramApiCall(
-                        () => bot.sendPhoto({
-                            chat_id: this.sourceMessage.chat.id,
-                            photo: image,
-                            caption: prepareTelegramMarkdownV2(next, {mode: "final"}),
-                            parse_mode: "MarkdownV2",
-                            reply_parameters: {message_id: this.sourceMessage.message_id},
-                        }),
-                        {
-                            method: "sendPhoto",
-                            chatId: this.sourceMessage.chat.id,
-                            chatType: this.sourceMessage.chat.type,
+                    : await (async () => {
+                        try {
+                            return await enqueueTelegramApiCall(
+                                () => bot.sendPhoto({
+                                    chat_id: this.sourceMessage.chat.id,
+                                    photo: image,
+                                    caption: formatTelegramMarkdownV2(next, Environment.waitThinkText),
+                                    parse_mode: TELEGRAM_MARKDOWN_V2_PARSE_MODE,
+                                    reply_parameters: {message_id: this.sourceMessage.message_id},
+                                }),
+                                {
+                                    method: "sendPhoto",
+                                    chatId: this.sourceMessage.chat.id,
+                                    chatType: this.sourceMessage.chat.type,
+                                }
+                            );
+                        } catch (e) {
+                            if (!isMarkupFailed(e as Error)) throw e;
+
+                            return await enqueueTelegramApiCall(
+                                () => bot.sendPhoto({
+                                    chat_id: this.sourceMessage.chat.id,
+                                    photo: image,
+                                    caption: unescapeTelegramMarkdown(next).trim(),
+                                    reply_parameters: {message_id: this.sourceMessage.message_id},
+                                }),
+                                {
+                                    method: "sendPhoto",
+                                    chatId: this.sourceMessage.chat.id,
+                                    chatType: this.sourceMessage.chat.type,
+                                }
+                            );
                         }
-                    );
+                    })();
             } finally {
                 if (upload) this.destroyUpload(upload);
             }
@@ -445,14 +584,14 @@ export class TelegramStreamMessage {
                         ? {
                             type: "document",
                             media: upload!,
-                            caption: prepareTelegramMarkdownV2(next, {mode: "final"}),
-                            parse_mode: "MarkdownV2",
+                            caption: formatTelegramMarkdownV2(next, Environment.waitThinkText),
+                            parse_mode: TELEGRAM_MARKDOWN_V2_PARSE_MODE,
                         }
                         : {
                             type: "photo",
                             media: image,
-                            caption: prepareTelegramMarkdownV2(next, {mode: "final"}),
-                            parse_mode: "MarkdownV2",
+                            caption: formatTelegramMarkdownV2(next, Environment.waitThinkText),
+                            parse_mode: TELEGRAM_MARKDOWN_V2_PARSE_MODE,
                         },
                     reply_markup: this.keyboard(),
                 }),
@@ -468,6 +607,34 @@ export class TelegramStreamMessage {
             await this.storeMediaMessage(this.waitMessage, attachment);
         } catch (e) {
             const message = e instanceof Error ? e.message : String(e);
+            if (!useDocument && isMarkupFailed(e as Error)) {
+                try {
+                    const result = await enqueueTelegramApiCall(
+                        () => bot.editMessageMedia({
+                            chat_id: this.waitMessage!.chat.id,
+                            message_id: this.waitMessage!.message_id,
+                            media: {
+                                type: "photo",
+                                media: image,
+                                caption: unescapeTelegramMarkdown(next).trim(),
+                            },
+                            reply_markup: this.keyboard(),
+                        }),
+                        {
+                            method: "editMessageMedia",
+                            chatId: this.waitMessage.chat.id,
+                            chatType: this.waitMessage.chat.type,
+                        }
+                    );
+                    if (result && result !== true) this.waitMessage = result;
+                    this.mediaMode = true;
+                    this.lastSent = next;
+                    await this.storeMediaMessage(this.waitMessage, attachment);
+                    return;
+                } catch (fallbackError) {
+                    logError(fallbackError instanceof Error ? fallbackError : String(fallbackError));
+                }
+            }
             if (useDocument) {
                 try {
                     this.waitMessage = await this.sendImageAsDocument(upload!, next);
@@ -513,6 +680,7 @@ export class TelegramStreamMessage {
         }
 
         const caption = file.fileName.slice(0, TELEGRAM_CAPTION_LIMIT);
+        const formattedCaption = formatTelegramMarkdownV2(caption);
         const isPhoto = this.isPhotoArtifact(file);
 
         await enqueueTelegramApiCall(
@@ -537,7 +705,8 @@ export class TelegramStreamMessage {
                             return await bot.sendPhoto({
                                 chat_id: this.sourceMessage.chat.id,
                                 photo: upload,
-                                caption,
+                                caption: formattedCaption,
+                                parse_mode: TELEGRAM_MARKDOWN_V2_PARSE_MODE,
                                 reply_parameters: {message_id: this.sourceMessage.message_id},
                             });
                         } finally {
@@ -608,8 +777,8 @@ export class TelegramStreamMessage {
             () => bot.sendDocument({
                 chat_id: this.sourceMessage.chat.id,
                 document: upload,
-                caption: prepareTelegramMarkdownV2(caption, {mode: "final"}),
-                parse_mode: "MarkdownV2",
+                caption: formatTelegramMarkdownV2(caption, Environment.waitThinkText),
+                parse_mode: TELEGRAM_MARKDOWN_V2_PARSE_MODE,
                 reply_parameters: {message_id: this.sourceMessage.message_id},
             }),
             {
@@ -628,7 +797,8 @@ export class TelegramStreamMessage {
                     return await bot.sendDocument({
                         chat_id: this.sourceMessage.chat.id,
                         document: upload,
-                        caption,
+                        caption: formatTelegramMarkdownV2(caption),
+                        parse_mode: TELEGRAM_MARKDOWN_V2_PARSE_MODE,
                         reply_parameters: {message_id: this.sourceMessage.message_id},
                     });
                 } finally {
@@ -728,6 +898,28 @@ export class TelegramStreamMessage {
         await this.flush(removeKeyboard ? this.regenerateKeyboard() : this.keyboard(), true);
 
         await this.store();
+    }
+
+    async discardResponseMessage(): Promise<void> {
+        if (this.timer) clearInterval(this.timer);
+        this.timer = null;
+
+        if (!this.waitMessage) return;
+
+        const message = this.waitMessage;
+        try {
+            await enqueueTelegramApiCall(
+                () => bot.deleteMessage({
+                    chat_id: message.chat.id,
+                    message_id: message.message_id,
+                }),
+                {method: "deleteMessage", chatId: message.chat.id, chatType: message.chat.type}
+            );
+            this.waitMessage = null;
+        } catch (e) {
+            logError(e instanceof Error ? e : String(e));
+            await this.removeKeyboard();
+        }
     }
 
     async fail(error: Error | string | object | null | undefined): Promise<void> {

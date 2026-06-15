@@ -33,12 +33,14 @@ export type SynthesizedSpeech = {
     fileName: string;
     path: string;
     sizeBytes: number;
+    speed?: number;
 };
 
 export type TextToSpeechRequest = {
     provider: AiProvider;
     text: string;
     voice?: string;
+    speed?: number;
 };
 
 export type TextToSpeechProviderResolution = {
@@ -119,24 +121,26 @@ export async function synthesizeSpeech(request: TextToSpeechRequest): Promise<Sy
 
     switch (request.provider) {
         case AiProvider.OPENAI:
-            return synthesizeOpenAiSpeech(text, request.voice);
+            return synthesizeOpenAiSpeech(text, request.voice, request.speed);
         case AiProvider.MISTRAL:
-            return synthesizeMistralSpeech(text, request.voice);
+            return synthesizeMistralSpeech(text, request.voice, request.speed);
         case AiProvider.OLLAMA:
             throw new Error(Environment.ollamaTextToSpeechUnsupportedText);
     }
 }
 
-async function synthesizeOpenAiSpeech(text: string, voice?: string): Promise<SynthesizedSpeech> {
+async function synthesizeOpenAiSpeech(text: string, voice?: string, speed?: number): Promise<SynthesizedSpeech> {
     const target = resolveAiRuntimeTarget(AiProvider.OPENAI, "textToSpeech");
     const openAi = createOpenAiClient(target);
-    const response = await openAi.audio.speech.create({
+    const speechRequest: Parameters<typeof openAi.audio.speech.create>[0] & {speed?: number} = {
         model: target.model,
         voice: voice || Environment.OPENAI_TTS_VOICE,
         input: text,
         response_format: "mp3",
         instructions: Environment.OPENAI_TTS_INSTRUCTIONS,
-    });
+    };
+    if (speed !== undefined) speechRequest.speed = speed;
+    const response = await openAi.audio.speech.create(speechRequest);
 
     const buffer = Buffer.from(await response.arrayBuffer());
 
@@ -147,10 +151,11 @@ async function synthesizeOpenAiSpeech(text: string, voice?: string): Promise<Syn
         buffer,
         format: "mp3",
         mimeType: "audio/mpeg",
+        speed,
     });
 }
 
-async function synthesizeMistralSpeech(text: string, voice?: string): Promise<SynthesizedSpeech> {
+async function synthesizeMistralSpeech(text: string, voice?: string, speed?: number): Promise<SynthesizedSpeech> {
     const target = resolveAiRuntimeTarget(AiProvider.MISTRAL, "textToSpeech");
     const mistralAi = createMistralClient(target);
     const request: SpeechRequest = {
@@ -177,6 +182,7 @@ async function synthesizeMistralSpeech(text: string, voice?: string): Promise<Sy
         buffer,
         format: "mp3",
         mimeType: "audio/mpeg",
+        speed,
     });
 }
 
@@ -193,6 +199,7 @@ function writeSpeechFile(params: SpeechFileParams): SynthesizedSpeech {
         voice: params.voice,
         format: params.format,
         mimeType: params.mimeType,
+        speed: params.speed,
         fileName,
         path: filePath,
         sizeBytes: params.buffer.length,
@@ -212,19 +219,40 @@ function destroyUpload(upload: FileOptions): void {
     }
 }
 
-export async function sendSynthesizedSpeech(sourceMessage: Message, speech: SynthesizedSpeech): Promise<Message> {
+type SendSynthesizedSpeechOptions = {
+    /** Defaults to provider/model/voice caption; false omits caption for voice and document fallback. */
+    caption?: string | false;
+};
+
+export async function sendSpeechChatAction(
+    sourceMessage: Message,
+    action: "record_voice" | "upload_voice" | "upload_document",
+): Promise<unknown> {
+    return enqueueTelegramApiCall(
+        () => bot.sendChatAction({
+            chat_id: sourceMessage.chat.id,
+            action,
+        }),
+        {method: "sendChatAction", chatId: sourceMessage.chat.id, chatType: sourceMessage.chat.type, priority: 10, skipPerChatLimit: true}
+    );
+}
+
+export async function sendSynthesizedSpeech(
+    sourceMessage: Message,
+    speech: SynthesizedSpeech,
+    options: SendSynthesizedSpeechOptions = {},
+): Promise<Message> {
     if (speech.sizeBytes > PIPELINE_ATTACHMENT_LIMIT_BYTES) {
         throw new Error(Environment.speechFileTooLargeText);
     }
 
-    const caption = Environment.getTextToSpeechCaption(providerDisplayName(speech.provider), speech.model, speech.voice);
+    const caption = options.caption === undefined
+        ? Environment.getTextToSpeechCaption(providerDisplayName(speech.provider), speech.model, speech.voice)
+        : options.caption;
 
-    await enqueueTelegramApiCall(
-        () => bot.sendChatAction({
-            chat_id: sourceMessage.chat.id,
-            action: speech.format === "mp3" || speech.format === "opus" ? "upload_voice" : "upload_document",
-        }),
-        {method: "sendChatAction", chatId: sourceMessage.chat.id, chatType: sourceMessage.chat.type}
+    await sendSpeechChatAction(
+        sourceMessage,
+        speech.format === "mp3" || speech.format === "opus" ? "upload_voice" : "upload_document",
     ).catch(logError);
 
     let sent: Message;
@@ -237,14 +265,14 @@ export async function sendSynthesizedSpeech(sourceMessage: Message, speech: Synt
                         return await bot.sendVoice({
                             chat_id: sourceMessage.chat.id,
                             voice: upload,
-                            caption,
+                            ...(caption === false ? {} : {caption}),
                             reply_parameters: {message_id: sourceMessage.message_id},
                         });
                     } finally {
-                        // destroyUpload(upload);
+                        destroyUpload(upload);
                     }
                 },
-                {method: "sendVoice", chatId: sourceMessage.chat.id, chatType: sourceMessage.chat.type}
+                {method: "sendVoice", chatId: sourceMessage.chat.id, chatType: sourceMessage.chat.type, priority: 10}
             );
     } catch (e) {
         logError(e instanceof Error ? e : String(e));
@@ -268,7 +296,7 @@ export function speechToOutputAttachmentRecord(speech: SynthesizedSpeech, messag
     };
 }
 
-async function sendSpeechDocument(sourceMessage: Message, speech: SynthesizedSpeech, caption: string): Promise<Message> {
+async function sendSpeechDocument(sourceMessage: Message, speech: SynthesizedSpeech, caption: string | false): Promise<Message> {
     return enqueueTelegramApiCall(
         async () => {
             const upload = createSpeechUpload(speech);
@@ -276,14 +304,14 @@ async function sendSpeechDocument(sourceMessage: Message, speech: SynthesizedSpe
                 return await bot.sendDocument({
                     chat_id: sourceMessage.chat.id,
                     document: upload,
-                    caption,
+                    ...(caption === false ? {} : {caption}),
                     reply_parameters: {message_id: sourceMessage.message_id},
                 });
             } finally {
                 destroyUpload(upload);
             }
         },
-        {method: "sendDocument", chatId: sourceMessage.chat.id, chatType: sourceMessage.chat.type}
+        {method: "sendDocument", chatId: sourceMessage.chat.id, chatType: sourceMessage.chat.type, priority: 10}
     );
 }
 
@@ -304,6 +332,7 @@ async function storeSpeechMessage(sent: Message, sourceMessage: Message, speech:
             model: speech.model,
             voice: speech.voice,
             format: speech.format,
+            speed: speech.speed,
         },
     };
 

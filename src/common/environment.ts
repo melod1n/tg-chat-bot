@@ -195,6 +195,7 @@ const RuntimeEnvSchema = z.object({
         ToolRankerFallbackPolicy.ALL_TOOLS,
     ),
 
+    ENABLE_TOOL_RANKING: booleanWithDefaultSchema(false),
     SHOW_TOOL_RANK_STATUS: booleanWithDefaultSchema(false),
 
     BRAVE_SEARCH_API_KEY: optionalStringSchema,
@@ -307,6 +308,7 @@ export class Environment {
     static IMAGE_HANDLE_POLICY: ImageHandlePolicy = ImageHandlePolicy.HANDLE_IF_CAPABLE;
     static IMAGE_HANDLE_FALLBACK_POLICY: ImageHandleFallbackPolicy = ImageHandleFallbackPolicy.NOTIFY_USER;
     static TOOL_RANKER_FALLBACK_POLICY: ToolRankerFallbackPolicy = ToolRankerFallbackPolicy.ALL_TOOLS;
+    static ENABLE_TOOL_RANKING: boolean = false;
     static SHOW_TOOL_RANK_STATUS: boolean = false;
 
     static BRAVE_SEARCH_API_KEY?: string;
@@ -910,8 +912,24 @@ export class Environment {
         return this.text("userSettingsContextSizeSelectionTitle", "Context Size Selection");
     }
 
+    static get userSettingsVoiceSettingsTitle() {
+        return this.text("userSettingsVoiceSettingsTitle", "Voice & Circle Settings");
+    }
+
     static get userSettingsVoiceModeSelectionTitle() {
         return this.text("userSettingsVoiceModeSelectionTitle", "Voice Message Mode Selection");
+    }
+
+    static get userSettingsVoiceReactionModeSelectionTitle() {
+        return this.text("userSettingsVoiceReactionModeSelectionTitle", "Voice Reaction Scope Selection");
+    }
+
+    static get userSettingsVoiceReplyModeSelectionTitle() {
+        return this.text("userSettingsVoiceReplyModeSelectionTitle", "Voice Reply Mode Selection");
+    }
+
+    static get userSettingsVoiceSpeedModeSelectionTitle() {
+        return this.text("userSettingsVoiceSpeedModeSelectionTitle", "Voice Speed Selection");
     }
 
     static get userSettingsImageOutputSelectionTitle() {
@@ -942,6 +960,22 @@ export class Environment {
         return this.text("userSettingsVoiceModeLabel", "Voice messages");
     }
 
+    static get userSettingsVoiceSettingsLabel() {
+        return this.text("userSettingsVoiceSettingsLabel", "Voice & circles");
+    }
+
+    static get userSettingsVoiceReactionModeLabel() {
+        return this.text("userSettingsVoiceReactionModeLabel", "React to voice messages");
+    }
+
+    static get userSettingsVoiceReplyModeLabel() {
+        return this.text("userSettingsVoiceReplyModeLabel", "Reply by voice");
+    }
+
+    static get userSettingsVoiceSpeedModeLabel() {
+        return this.text("userSettingsVoiceSpeedModeLabel", "Voice speed");
+    }
+
     static get userSettingsImageOutputLabel() {
         return this.text("userSettingsImageOutputLabel", "Image output");
     }
@@ -968,6 +1002,22 @@ export class Environment {
 
     static get userSettingsVoiceModeButtonPrefix() {
         return this.text("userSettingsVoiceModeButtonPrefix", "Voice messages");
+    }
+
+    static get userSettingsVoiceSettingsButtonPrefix() {
+        return this.text("userSettingsVoiceSettingsButtonPrefix", "Voice & circles");
+    }
+
+    static get userSettingsVoiceReactionModeButtonPrefix() {
+        return this.text("userSettingsVoiceReactionModeButtonPrefix", "React to voices");
+    }
+
+    static get userSettingsVoiceReplyModeButtonPrefix() {
+        return this.text("userSettingsVoiceReplyModeButtonPrefix", "Reply by voice");
+    }
+
+    static get userSettingsVoiceSpeedModeButtonPrefix() {
+        return this.text("userSettingsVoiceSpeedModeButtonPrefix", "Voice speed");
     }
 
     static get userSettingsImageOutputButtonPrefix() {
@@ -1004,6 +1054,54 @@ export class Environment {
 
     static get userSettingsVoiceModeTranscriptText() {
         return this.text("userSettingsVoiceModeTranscriptText", "Show transcript only");
+    }
+
+    static get userSettingsVoiceReactionModeNowhereText() {
+        return this.text("userSettingsVoiceReactionModeNowhereText", "Nowhere");
+    }
+
+    static get userSettingsVoiceReactionModeReplyToBotText() {
+        return this.text("userSettingsVoiceReactionModeReplyToBotText", "Replies to bot messages only");
+    }
+
+    static get userSettingsVoiceReactionModePrivateText() {
+        return this.text("userSettingsVoiceReactionModePrivateText", "Private chats only");
+    }
+
+    static get userSettingsVoiceReactionModeChatsText() {
+        return this.text("userSettingsVoiceReactionModeChatsText", "Group chats only");
+    }
+
+    static get userSettingsVoiceReactionModeEverywhereText() {
+        return this.text("userSettingsVoiceReactionModeEverywhereText", "Everywhere");
+    }
+
+    static get userSettingsVoiceReplyModeNeverText() {
+        return this.text("userSettingsVoiceReplyModeNeverText", "Never");
+    }
+
+    static get userSettingsVoiceReplyModeSometimesText() {
+        return this.text("userSettingsVoiceReplyModeSometimesText", "For voice messages");
+    }
+
+    static get userSettingsVoiceReplyModeAiText() {
+        return this.text("userSettingsVoiceReplyModeAiText", "AI decides");
+    }
+
+    static get userSettingsVoiceReplyModeAlwaysText() {
+        return this.text("userSettingsVoiceReplyModeAlwaysText", "Always");
+    }
+
+    static get userSettingsVoiceSpeedModeSlowText() {
+        return this.text("userSettingsVoiceSpeedModeSlowText", "Slow");
+    }
+
+    static get userSettingsVoiceSpeedModeNormalText() {
+        return this.text("userSettingsVoiceSpeedModeNormalText", "Normal");
+    }
+
+    static get userSettingsVoiceSpeedModeFastText() {
+        return this.text("userSettingsVoiceSpeedModeFastText", "Fast");
     }
 
     static get userSettingsImageOutputPhotoText() {
@@ -1125,7 +1223,11 @@ export class Environment {
         if (screen === "interfaceLanguage") return this.userSettingsInterfaceLanguageSelectionTitle;
         if (screen === "responseLanguage" || screen === "language") return this.userSettingsResponseLanguageSelectionTitle;
         if (screen === "contextSize") return this.userSettingsContextSizeSelectionTitle;
+        if (screen === "voiceSettings") return this.userSettingsVoiceSettingsTitle;
         if (screen === "voiceMode") return this.userSettingsVoiceModeSelectionTitle;
+        if (screen === "voiceReactionMode") return this.userSettingsVoiceReactionModeSelectionTitle;
+        if (screen === "voiceReplyMode") return this.userSettingsVoiceReplyModeSelectionTitle;
+        if (screen === "voiceSpeedMode") return this.userSettingsVoiceSpeedModeSelectionTitle;
         if (screen === "imageOutput") return this.userSettingsImageOutputSelectionTitle;
         return this.userSettingsTitle;
     }
@@ -1852,6 +1954,8 @@ export class Environment {
         Environment.RATE_LIMIT_FALLBACK_POLICY = env.RATE_LIMIT_FALLBACK_POLICY;
         Environment.IMAGE_HANDLE_POLICY = env.IMAGE_HANDLE_POLICY;
         Environment.IMAGE_HANDLE_FALLBACK_POLICY = env.IMAGE_HANDLE_FALLBACK_POLICY;
+        Environment.TOOL_RANKER_FALLBACK_POLICY = env.TOOL_RANKER_FALLBACK_POLICY;
+        Environment.ENABLE_TOOL_RANKING = env.ENABLE_TOOL_RANKING;
         Environment.SHOW_TOOL_RANK_STATUS = env.SHOW_TOOL_RANK_STATUS;
 
         Environment.BRAVE_SEARCH_API_KEY = env.BRAVE_SEARCH_API_KEY;

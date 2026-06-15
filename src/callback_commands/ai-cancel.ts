@@ -9,7 +9,7 @@ import {MessageStore} from "../common/message-store";
 import {bot} from "../index";
 import {buildCancelledGenerationText, logError} from "../util/utils";
 import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
-import {prepareTelegramMarkdownV2} from "../util/markdown-v2-renderer";
+import {formatTelegramMarkdownV2, TELEGRAM_MARKDOWN_V2_PARSE_MODE} from "../util/markdown-v2-renderer";
 import {buildAiRegenerateCallbackData} from "../ai/regenerate-callback";
 import {isAiProviderConfigured, resolveEffectiveAiProviderForUser} from "../common/user-ai-settings";
 
@@ -71,7 +71,7 @@ export class AiCancel extends CallbackCommand {
         const baseText = stored?.text ?? message.text ?? message.caption ?? "";
         const cancelledText = buildCancelledGenerationText(baseText, providerName, limit);
         const replyMarkup = this.regenerateKeyboard(regenerateProvider);
-        const formatted = prepareTelegramMarkdownV2(cancelledText, {mode: "final"});
+        const formatted = formatTelegramMarkdownV2(cancelledText, Environment.getCancelledText(providerName));
         const deletedByBotAt = Math.floor(Date.now() / 1000);
 
         try {
@@ -81,14 +81,14 @@ export class AiCancel extends CallbackCommand {
                         chat_id: message.chat.id,
                         message_id: message.message_id,
                         caption: formatted,
-                        parse_mode: "MarkdownV2",
+                        parse_mode: TELEGRAM_MARKDOWN_V2_PARSE_MODE,
                         reply_markup: replyMarkup,
                     })
                     : bot.editMessageText({
                         chat_id: message.chat.id,
                         message_id: message.message_id,
                         text: formatted,
-                        parse_mode: "MarkdownV2",
+                        parse_mode: TELEGRAM_MARKDOWN_V2_PARSE_MODE,
                         reply_markup: replyMarkup,
                     }),
                 {method: isCaption ? "editMessageCaption" : "editMessageText", chatId: message.chat.id, chatType: message.chat.type}

@@ -1,6 +1,7 @@
 import {Message} from "typescript-telegram-bot-api";
 import * as fs from "node:fs";
 import path from "node:path";
+import {createHash} from "node:crypto";
 import type {BoundaryValue} from "../common/boundary-types";
 import {AiProvider} from "../model/ai-provider.js";
 import {ToolRankerFallbackPolicy} from "../common/policies.js";
@@ -28,13 +29,12 @@ import {
 } from "./speech-to-text.js";
 import type {ChatCompletionMessageParam} from "openai/resources/chat/completions";
 import {MistralChatMessage} from "./mistral-chat-message.js";
-import {prepareTelegramMarkdownV2} from "../util/markdown-v2-renderer.js";
 import {AiRuntimeTarget, createMistralClient, resolveAiRuntimeTarget} from "./ai-runtime-target.js";
 import {aiLog, aiLogDuration, aiLogProviderTarget, aiLogToolCall} from "../logging/ai-logger.js";
 import {buildConversationSnapshot, serializeConversationSnapshot} from "./conversation-pipeline.js";
 import type {ResponseInputMessageContentList} from "openai/resources/responses/responses";
 import {persistToolResultArtifactAttachment} from "./tool-result-artifact-store.js";
-import {filterUserInputStoredAttachments} from "../common/attachment-visibility.js";
+import {filterUserVisibleStoredAttachments} from "../common/attachment-visibility.js";
 
 export type {Message} from "typescript-telegram-bot-api";
 export type {AiRuntimeTarget} from "./ai-runtime-target";
@@ -83,7 +83,7 @@ export type UnifiedRunOptions = {
     text: string;
     stream?: boolean;
     think?: Think;
-    synthesizeSpeechResponse?: boolean;
+    synthesizeSpeechResponse?: boolean | "auto";
     responseLanguage?: UserAiResponseLanguage;
     contextSize?: number;
     voiceMode?: UserAiVoiceMode;
@@ -252,6 +252,7 @@ export type RuntimeConfigSnapshot = {
     systemPrompt?: string;
     rankerToolPrompt?: string;
     toolRankerFallbackPolicy: ToolRankerFallbackPolicy;
+    enableToolRanking: boolean;
 
     ollamaChatTarget: AiRuntimeTarget;
     ollamaToolRankerTarget?: AiRuntimeTarget;
@@ -288,6 +289,7 @@ export function snapshotRuntimeConfig(): RuntimeConfigSnapshot {
         systemPrompt: Environment.SYSTEM_PROMPT,
         rankerToolPrompt: Environment.RANKER_TOOL_PROMPT,
         toolRankerFallbackPolicy: Environment.TOOL_RANKER_FALLBACK_POLICY,
+        enableToolRanking: Environment.ENABLE_TOOL_RANKING,
 
         ollamaChatTarget: resolveAiRuntimeTarget(AiProvider.OLLAMA, "chat"),
         ollamaToolRankerTarget: resolveAiRuntimeTarget(AiProvider.OLLAMA, "toolRank"),
@@ -407,7 +409,7 @@ export function initialStatus(downloads: AiDownloadedFile[], messagePartsImages:
     const images = downloads.filter(d => d.kind === "image").length + messagePartsImages;
     const audio = downloads.filter(isTranscribableAudioDownload).length;
 
-    if (documents.length) return prepareTelegramMarkdownV2(Environment.getAnalyzingDocumentText(documents.map(d => d.fileName)));
+    if (documents.length) return Environment.getAnalyzingDocumentText(documents.map(d => d.fileName));
     if (audio) return Environment.transcribingAudioText;
     if (images > 1) return Environment.analyzingPicturesText;
     if (images === 1) return Environment.analyzingPictureText;
@@ -533,7 +535,7 @@ export async function collectStoredReplyChainAttachments(msg: Message, limit: nu
     let current = await MessageStore.get(msg.chat.id, msg.message_id);
 
     for (let i = 0; current && i < limit; i++) {
-        for (const attachment of filterUserInputStoredAttachments(current?.attachments ?? [])) {
+        for (const attachment of filterUserVisibleStoredAttachments(current?.attachments ?? [])) {
             const key = [
                 attachment.kind,
                 attachment.fileUniqueId || attachment.fileId,
@@ -922,7 +924,7 @@ export async function appendMistralTextDocument(doc: AiDownloadedFile, messages:
         sizeBytes: doc.buffer.length,
     });
 
-    message.setStatus(prepareTelegramMarkdownV2(Environment.getAnalyzingDocumentText([doc.fileName])));
+    message.setStatus(Environment.getAnalyzingDocumentText([doc.fileName]));
     await message.flush();
 
     const text = decodeTextDocument(doc).trim();
@@ -983,7 +985,7 @@ export async function prepareMistralDocuments(downloads: AiDownloadedFile[], mes
                 continue;
             }
 
-            message.setStatus(prepareTelegramMarkdownV2(Environment.getAnalyzingDocumentText([doc.fileName])));
+            message.setStatus(Environment.getAnalyzingDocumentText([doc.fileName]));
             await message.flush();
 
             const documentStartedAt = Date.now();
@@ -1161,7 +1163,7 @@ export function toolResourceKeys(toolCall: ToolCallData, userId?: number | undef
         case "copy_path":
         case "rename_path":
             return [`file:${sourcePath ?? "*"}`, `file:${targetPath ?? "*"}`];
-        case "shell_execute":
+        case "local_shell_execute":
             return ["shell:*"];
         default:
             return [`tool:${toolCall.name}`];
@@ -1547,12 +1549,29 @@ export function writeOpenAiGeneratedImage(sourceMessage: Message, b64: string, l
     buffer: Buffer;
     cachePath: string;
     fileName: string;
+    fileId: string;
+    sizeBytes: number;
+    sha256: string;
 } {
     const buffer = Buffer.from(b64, "base64");
-    const fileName = `${sourceMessage.chat.id}_${sourceMessage.message_id}_${Date.now()}_${label}.png`;
-    const cachePath = path.join(photoGenDir(), fileName);
-    fs.writeFileSync(cachePath, buffer);
-    return {buffer, cachePath, fileName};
+    const sha256 = createHash("sha256").update(buffer).digest("hex");
+    const safeLabel = label.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const fileId = `openai_generated_${sourceMessage.chat.id}_${sourceMessage.message_id}_${safeLabel}_${sha256.slice(0, 16)}`;
+    const fileName = `${fileId}.png`;
+    const dir = photoGenDir();
+    const cachePath = path.join(dir, fileName);
+    const tmpPath = path.join(dir, `${fileName}.${process.pid}.${Date.now()}.tmp`);
+
+    fs.mkdirSync(dir, {recursive: true});
+    try {
+        fs.writeFileSync(tmpPath, buffer);
+        fs.renameSync(tmpPath, cachePath);
+    } catch (error) {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+        throw error;
+    }
+
+    return {buffer, cachePath, fileName, fileId, sizeBytes: buffer.length, sha256};
 }
 
 export async function showOpenAiGeneratedImage(
@@ -1566,10 +1585,21 @@ export async function showOpenAiGeneratedImage(
     const image = writeOpenAiGeneratedImage(sourceMessage, b64, label);
     const attachment: StoredAttachment = {
         kind: "image",
-        fileId: image.cachePath,
+        fileId: image.fileId,
+        fileUniqueId: image.fileId,
         fileName: image.fileName,
         mimeType: "image/png",
         cachePath: image.cachePath,
+        sizeBytes: image.sizeBytes,
+        sha256: image.sha256,
+        scope: "bot_output",
+        artifactKind: "generated_file",
+        metadata: {
+            source: "openai_image_generation",
+            provider: "openai",
+            final,
+            label,
+        },
     };
     if (final && !streamMessage.getText().trim()) {
         streamMessage.replaceText(status);
