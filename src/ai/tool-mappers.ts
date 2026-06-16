@@ -1,4 +1,4 @@
-import {AiTool} from "./tool-types";
+import type {AiTool} from "./tool-types";
 import {AiProvider} from "../model/ai-provider.js";
 import {getTools} from "./tools/registry.js";
 import {PYTHON_INTERPRETER_TOOL_NAME} from "./tools/python-interpretator.js";

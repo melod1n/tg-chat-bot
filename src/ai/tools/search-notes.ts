@@ -1,10 +1,10 @@
-import {AiTool} from "../tool-types.js";
+import type {AiTool} from "../tool-types.js";
 import path from "node:path";
 import {readdir, readFile} from "node:fs/promises";
 import {notesDir, notesRootFile} from "../../index.js";
 import {asNonEmptyString} from "./utils.js";
 import {toolsLogger} from "./tool-logger.js";
-import {AiJsonObject, AiJsonValue} from "../tool-types.js";
+import type {AiJsonObject, AiJsonValue} from "../tool-types.js";
 
 const logger = toolsLogger.child("search-notes");
 
@@ -339,26 +339,33 @@ function levenshteinDistance(a: string, b: string): number {
     );
 
     for (let i = 0; i <= a.length; i++) {
-        matrix[i][0] = i;
+        const row = matrix[i]!;
+        row[0] = i;
     }
 
     for (let j = 0; j <= b.length; j++) {
-        matrix[0][j] = j;
+        const firstRow = matrix[0]!;
+        firstRow[j] = j;
     }
 
     for (let i = 1; i <= a.length; i++) {
-        for (let j = 1; j <= b.length; j++) {
-            const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        const currentRow = matrix[i]!;
+        const previousRow = matrix[i - 1]!;
 
-            matrix[i][j] = Math.min(
-                matrix[i - 1][j] + 1,
-                matrix[i][j - 1] + 1,
-                matrix[i - 1][j - 1] + cost,
+        for (let j = 1; j <= b.length; j++) {
+            const aChar = a[i - 1];
+            const bChar = b[j - 1];
+            const cost = aChar === bChar ? 0 : 1;
+
+            currentRow[j] = Math.min(
+                previousRow[j]! + 1,
+                currentRow[j - 1]! + 1,
+                previousRow[j - 1]! + cost,
             );
         }
     }
 
-    return matrix[a.length][b.length];
+    return matrix[a.length]![b.length]!;
 }
 
 function buildContentSnippet(query: string, content: string): string | undefined {

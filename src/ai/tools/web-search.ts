@@ -4,7 +4,7 @@ import {toolsLogger} from "./tool-logger.js";
 const logger = toolsLogger.child("brave-search");
 import {Environment} from "../../common/environment.js";
 import {logError} from "../../util/utils.js";
-import {AiJsonObject, AiJsonValue, AiTool} from "../tool-types.js";
+import type {AiJsonObject, AiJsonValue, AiTool} from "../tool-types.js";
 import {asBoolean, asNonEmptyString} from "./utils.js";
 
 type BraveSearchProfile = {

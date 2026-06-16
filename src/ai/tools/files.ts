@@ -4,7 +4,7 @@ import path from "node:path";
 import {z} from "zod";
 
 import {Environment} from "../../common/environment.js";
-import {AiJsonObject, AiJsonValue, AiTool} from "../tool-types.js";
+import type {AiJsonObject, AiJsonValue, AiTool} from "../tool-types.js";
 import {
     MAX_COPY_ENTRIES,
     MAX_COPY_TOTAL_BYTES,
@@ -1094,6 +1094,9 @@ export async function editFilePatch(args?: AiJsonObject) {
         }
 
         const position = occurrences[0];
+        if (position === undefined) {
+            throw new Error(`Operation #${index} failed: search fragment position could not be determined.`);
+        }
         const location = getLineColumn(content, position);
         const replacement = buildPatchReplacement(operation);
 
@@ -2087,10 +2090,11 @@ function getLineColumn(
 } {
     const before = content.slice(0, index);
     const lines = before.split("\n");
+    const lastLine = lines[lines.length - 1] ?? "";
 
     return {
         line: lines.length,
-        column: lines[lines.length - 1].length + 1,
+        column: lastLine.length + 1,
     };
 }
 
@@ -2251,9 +2255,10 @@ function findContentMatch(params: {
 
     const before = params.content.slice(0, index);
     const lines = before.split("\n");
+    const lastLine = lines[lines.length - 1] ?? "";
 
     const line = lines.length;
-    const column = lines[lines.length - 1].length + 1;
+    const column = lastLine.length + 1;
 
     const snippetStart = Math.max(
         0,

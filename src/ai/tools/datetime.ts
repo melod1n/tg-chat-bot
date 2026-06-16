@@ -1,6 +1,6 @@
-import {AiTool} from "../tool-types";
+import type {AiTool} from "../tool-types";
 import {asNonEmptyString} from "./utils.js";
-import {AiJsonObject} from "../tool-types";
+import type {AiJsonObject} from "../tool-types";
 
 export const getCurrentDateTimeTool = {
     type: "function",

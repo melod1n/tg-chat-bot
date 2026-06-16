@@ -4,7 +4,7 @@ import {toolsLogger} from "./tool-logger.js";
 const logger = toolsLogger.child("weather");
 import {Environment} from "../../common/environment.js";
 import {logError} from "../../util/utils.js";
-import {AiJsonObject, AiTool} from "../tool-types.js";
+import type {AiJsonObject, AiTool} from "../tool-types.js";
 import {asNonEmptyString} from "./utils.js";
 
 export const getWeatherTool = {

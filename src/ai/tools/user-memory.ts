@@ -2,14 +2,9 @@ import path from "node:path";
 import {mkdir, readFile, rename, rm, writeFile} from "node:fs/promises";
 import {AiProvider} from "../../model/ai-provider.js";
 import {Environment} from "../../common/environment.js";
-import {
-    type AiRuntimeTarget,
-    createMistralClient,
-    createOllamaClient,
-    createOpenAiClient,
-    resolveOptionalAiRuntimeTarget
-} from "../ai-runtime-target.js";
-import {AiTool} from "../tool-types.js";
+import {createMistralClient, createOllamaClient, createOpenAiClient, resolveOptionalAiRuntimeTarget} from "../ai-runtime-target.js";
+import type {AiRuntimeTarget} from "../ai-runtime-target.js";
+import type {AiTool} from "../tool-types.js";
 import {toolsLogger} from "./tool-logger.js";
 import {asNonEmptyString} from "./utils.js";
 

@@ -1,8 +1,9 @@
 import "dotenv/config";
 import {appLogger} from "./logging/logger.js";
 import {Environment} from "./common/environment.js";
-import {BotCommand, TelegramBot, User} from "typescript-telegram-bot-api";
-import {Command} from "./base/command.js";
+import {TelegramBot} from "typescript-telegram-bot-api";
+import type {BotCommand, User} from "typescript-telegram-bot-api";
+import type {Command} from "./base/command.js";
 import type {LogDetails} from "./logging/logger.js";
 import {
     initSystemSpecs,
@@ -48,7 +49,7 @@ import {MessageDao} from "./db/message-dao.js";
 import {DatabaseManager} from "./db/database-manager.js";
 import {UserDao} from "./db/user-dao.js";
 import {UserStore} from "./common/user-store.js";
-import {CallbackCommand} from "./base/callback-command.js";
+import type {CallbackCommand} from "./base/callback-command.js";
 import {AiCancel} from "./callback_commands/ai-cancel.js";
 import {AiRegenerate} from "./callback_commands/ai-regenerate.js";
 import {MistralChat} from "./commands/mistral-chat.js";
@@ -79,8 +80,6 @@ import {AIAudit} from "./commands/ai-audit.js";
 import {AIMetrics} from "./commands/ai-metrics.js";
 import {AIRequests} from "./commands/ai-requests.js";
 import {cleanupStaleRagProviderState} from "./ai/rag-retention.js";
-import {initializeMcpTools, shutdownMcpTools} from "./ai/mcp/mcp-registry.js";
-import {startRuntimeConfigMonitor, stopRuntimeConfigMonitor} from "./ai/mcp/runtime-config-monitor.js";
 
 process.setUncaughtExceptionCaptureCallback(logError);
 
@@ -234,28 +233,16 @@ export async function shutdown(signal: NodeJS.Signals | "manual") {
     logger.warn("shutdown.signal", {signal});
 
     try {
-        await stopRuntimeConfigMonitor();
-    } catch (error) {
-        logError(error instanceof Error ? error : String(error));
-    }
-
-    try {
         await bot.stopPolling();
     } catch (error) {
         logError(error instanceof Error ? error : String(error));
     } finally {
         try {
-            await shutdownMcpTools();
+            await DatabaseManager.close();
         } catch (error) {
             logError(error instanceof Error ? error : String(error));
-        } finally {
-            try {
-                await DatabaseManager.close();
-            } catch (error) {
-                logError(error instanceof Error ? error : String(error));
-            }
-            process.exit(0);
         }
+        process.exit(0);
     }
 }
 
@@ -295,8 +282,6 @@ async function main() {
 
     await measureStartupStep("cleanup_internal_artifacts", () => cleanupInternalArtifactCache(), () => ({retentionDays: 14}));
     await measureStartupStep("cleanup_stale_rag_provider_state", () => cleanupStaleRagProviderState(), () => ({retentionDays: 14}));
-    await measureStartupStep("mcp.initialize", () => initializeMcpTools());
-    await measureStartupStep("runtime_config_monitor.start", () => startRuntimeConfigMonitor());
     await measureStartupStep("observability.snapshot", async () => {
         const [aiRequests, attachments, artifacts, requestAudits] = await Promise.all([
             DatabaseManager.getAllAiRequests(),

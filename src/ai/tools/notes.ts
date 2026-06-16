@@ -1,11 +1,11 @@
-import {AiTool} from "../tool-types.js";
+import type {AiTool} from "../tool-types.js";
 import path from "node:path";
 import {readdir, readFile, stat, unlink, writeFile} from "node:fs/promises";
 import {notesDir, notesRootFile} from "../../index.js";
 import {asNonEmptyString} from "./utils.js";
 import {toolsLogger} from "./tool-logger.js";
 import {z} from "zod";
-import {AiJsonObject} from "../tool-types.js";
+import type {AiJsonObject} from "../tool-types.js";
 
 const logger = toolsLogger.child("notes");
 

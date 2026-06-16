@@ -1,9 +1,11 @@
 import {getToolHandlers} from "./registry.js";
 import {normalizeToolArguments} from "./utils.js";
-import {MEMORY_TOOL_NAMES, type MemoryRuntimeContext} from "./user-memory.js";
-import {PYTHON_INTERPRETER_TOOL_NAME, type PythonInterpreterInputFile} from "./python-interpretator.js";
+import {MEMORY_TOOL_NAMES} from "./user-memory.js";
+import type {MemoryRuntimeContext} from "./user-memory.js";
+import {PYTHON_INTERPRETER_TOOL_NAME} from "./python-interpretator.js";
+import type {PythonInterpreterInputFile} from "./python-interpretator.js";
 import {toolsLogger} from "./tool-logger.js";
-import {AiJsonObject, AiJsonValue} from "../tool-types.js";
+import type {AiJsonObject, AiJsonValue} from "../tool-types.js";
 import type {AiRuntimeTarget} from "../ai-runtime-target.js";
 import type {AiProvider} from "../../model/ai-provider.js";
 

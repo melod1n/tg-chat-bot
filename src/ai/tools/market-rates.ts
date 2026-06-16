@@ -1,7 +1,7 @@
-import {AiTool} from "../tool-types.js";
+import type {AiTool} from "../tool-types.js";
 import axios from "axios";
 import {toolsLogger} from "./tool-logger.js";
-import {AiJsonObject} from "../tool-types.js";
+import type {AiJsonObject} from "../tool-types.js";
 
 const logger = toolsLogger.child("market-rates");
 

@@ -14,8 +14,6 @@
     "@cfworker/json-schema": "^4.1.1",
     "@libsql/client": "^0.17.3",
     "@mistralai/mistralai": "^2.2.5",
-    "@modelcontextprotocol/node": "^2.0.0-alpha.2",
-    "@modelcontextprotocol/server": "^2.0.0-alpha.2",
     "@napi-rs/canvas": "^1.0.0",
     "axios": "^1.17.0",
     "dotenv": "^17.4.2",
