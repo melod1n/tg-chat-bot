@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import {randomUUID} from "node:crypto";
-import {FileOptions, Message} from "typescript-telegram-bot-api";
+import {FileOptions} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {AiProvider} from "../model/ai-provider";
 import {Environment} from "../common/environment";
 import {bot} from "../index";
@@ -13,10 +14,10 @@ import {
 import {providerDisplayName} from "./provider-aliases";
 import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
 import {MessageStore} from "../common/message-store";
-import {StoredAttachment} from "../model/stored-attachment";
-import {StoredMessage} from "../model/stored-message";
+import type {StoredAttachment} from "../model/stored-attachment";
+import type {StoredMessage} from "../model/stored-message";
 import {logError} from "../util/utils";
-import {SpeechRequest} from "@mistralai/mistralai/models/components";
+import type {SpeechRequest} from "@mistralai/mistralai/models/components";
 import {createMistralClient, createOpenAiClient, resolveAiRuntimeTarget} from "./ai-runtime-target";
 import {PIPELINE_ATTACHMENT_LIMIT_BYTES} from "./user-request-pipeline";
 

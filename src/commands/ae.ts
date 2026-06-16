@@ -1,21 +1,21 @@
 import {Command} from "../base/command";
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {errorPlaceholder, logError, oldSendMessage} from "../util/utils";
 import {Requirements} from "../base/requirements";
 import {Requirement} from "../base/requirement";
 import {Environment} from "../common/environment";
 
 export class Ae extends Command {
-    argsMode = "required" as const;
+    override argsMode = "required" as const;
 
-    command = ["ae"];
+    override command = ["ae"];
 
-    title = Environment.commandTitles.ae;
-    description = Environment.commandDescriptions.ae;
+    override title = Environment.commandTitles.ae;
+    override description = Environment.commandDescriptions.ae;
 
-    requirements = Requirements.Build(Requirement.BOT_CREATOR);
+    override requirements = Requirements.Build(Requirement.BOT_CREATOR);
 
-    async execute(msg: Message, params?: RegExpExecArray) {
+    override async execute(msg: Message, params?: RegExpExecArray) {
         const match = params?.[3] || "";
 
         try {

@@ -1,9 +1,9 @@
 import path from "node:path";
 import zlib from "node:zlib";
-import {Ollama} from "ollama";
-import {AiDownloadedFile} from "./telegram-attachments";
-import {TelegramStreamMessage} from "./telegram-stream-message";
-import {OllamaChatMessage} from "./ollama-chat-message";
+import type {Ollama} from "ollama";
+import type {AiDownloadedFile} from "./telegram-attachments";
+import type {TelegramStreamMessage} from "./telegram-stream-message";
+import type {OllamaChatMessage} from "./ollama-chat-message";
 import {Environment} from "../common/environment";
 
 export type OllamaDocumentRagConfig = {
@@ -219,10 +219,15 @@ function isOctalDigit(value: string): boolean {
 }
 
 function decodePdfBytes(bytes: number[]): string {
-    if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
+    const firstByte = bytes[0];
+    const secondByte = bytes[1];
+
+    if (bytes.length >= 2 && firstByte === 0xFE && secondByte === 0xFF) {
         let text = "";
         for (let i = 2; i + 1 < bytes.length; i += 2) {
-            text += String.fromCharCode((bytes[i] << 8) | bytes[i + 1]);
+            const highByte = bytes[i]!;
+            const lowByte = bytes[i + 1]!;
+            text += String.fromCharCode((highByte << 8) | lowByte);
         }
         return text;
     }
@@ -693,11 +698,18 @@ function readTarString(buffer: Buffer, offset: number, length: number): string {
 
 function readTarSize(buffer: Buffer, offset: number): number {
     const raw = buffer.subarray(offset, offset + 12);
+    const firstByte = raw[0];
 
-    if ((raw[0] & 0x80) !== 0) {
-        let size = BigInt(raw[0] & 0x7F);
+    if (firstByte === undefined) {
+        return 0;
+    }
+
+    if ((firstByte & 0x80) !== 0) {
+        let size = BigInt(firstByte & 0x7F);
         for (let i = 1; i < raw.length; i++) {
-            size = (size << 8n) + BigInt(raw[i]);
+            const byte = raw[i];
+            if (byte === undefined) break;
+            size = (size << 8n) + BigInt(byte);
         }
         if (size > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error(Environment.tarFileTooLargeText);
         return Number(size);
@@ -1129,9 +1141,11 @@ function cosineSimilarity(a: number[], b: number[]): number {
     const size = Math.min(a.length, b.length);
 
     for (let i = 0; i < size; i++) {
-        dot += a[i] * b[i];
-        aNorm += a[i] * a[i];
-        bNorm += b[i] * b[i];
+        const aValue = a[i]!;
+        const bValue = b[i]!;
+        dot += aValue * bValue;
+        aNorm += aValue * aValue;
+        bNorm += bValue * bValue;
     }
 
     if (!aNorm || !bNorm) return 0;
@@ -1185,6 +1199,9 @@ async function retrieveChunks(
 
     const embeddings = await embedTexts(config.embeddingModel, [query, ...chunks.map(chunk => chunk.text)], config.embeddingClient);
     const queryEmbedding = embeddings[0];
+    if (!queryEmbedding) {
+        throw new Error(Environment.getOllamaEmbeddingInvalidResponseText(config.embeddingModel));
+    }
     const chunkEmbeddings = embeddings.slice(1);
 
     const ranked = chunks
@@ -1315,9 +1332,10 @@ function injectOllamaRagContext(messages: OllamaChatMessage[], context: string):
     const systemIndex = messages.findIndex(message => message.role === "system");
 
     if (systemIndex >= 0) {
+        const systemMessage = messages[systemIndex]!;
         messages[systemIndex] = {
-            ...messages[systemIndex],
-            content: `${messages[systemIndex].content}\n\n${context}`,
+            ...systemMessage,
+            content: `${systemMessage.content}\n\n${context}`,
         };
         return;
     }

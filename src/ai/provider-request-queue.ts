@@ -1,5 +1,5 @@
 import {Environment} from "../common/environment";
-import {AiProvider} from "../model/ai-provider";
+import type {AiProvider} from "../model/ai-provider";
 import {appLogger} from "../logging/logger";
 import type {BoundaryValue} from "../common/boundary-types";
 

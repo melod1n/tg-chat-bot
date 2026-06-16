@@ -1,29 +1,25 @@
 import {Command} from "../base/command";
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {Requirements} from "../base/requirements";
 import {Requirement} from "../base/requirement";
-import {bot, shutdown as shutdownApp} from "../index";
-import {delay, logError, randomValue} from "../util/utils";
-import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
+import {shutdown as shutdownApp} from "../index";
+import {delay, logError, randomValue, sendMessage} from "../util/utils";
 import {Environment} from "../common/environment";
 
 const timings = [1500, 2500];
 const timer = [3, 2, 1];
 
 export class Shutdown extends Command {
-    title = Environment.commandTitles.shutdown;
-    description = Environment.commandDescriptions.shutdown;
+    override title = Environment.commandTitles.shutdown;
+    override description = Environment.commandDescriptions.shutdown;
 
-    argsMode = "optional" as const;
+    override argsMode = "optional" as const;
 
-    requirements = Requirements.Build(Requirement.BOT_CREATOR);
+    override requirements = Requirements.Build(Requirement.BOT_CREATOR);
 
-    async execute(msg: Message, match?: RegExpExecArray): Promise<void> {
+    override async execute(msg: Message, match?: RegExpExecArray): Promise<void> {
         const send = async (text: string) => {
-            await enqueueTelegramApiCall(
-                () => bot.sendMessage({chat_id: msg.chat.id, text}),
-                {method: "sendMessage", chatId: msg.chat.id, chatType: msg.chat.type}
-            ).catch(logError);
+            await sendMessage({chat_id: msg.chat.id, text}).catch(logError);
         };
 
         await send(Environment.shutdownFallbackText);

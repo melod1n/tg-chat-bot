@@ -1,5 +1,6 @@
-import {Message} from "typescript-telegram-bot-api";
-import {createLogger, formatDuration, LogDetails, LogLevel} from "./logger.js";
+import type {Message} from "typescript-telegram-bot-api";
+import {createLogger, formatDuration} from "./logger.js";
+import type {LogDetails, LogLevel} from "./logger.js";
 
 export type AiRunnerLogLevel = LogLevel;
 export type AiRunnerLogDetails = LogDetails;

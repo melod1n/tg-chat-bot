@@ -4,7 +4,8 @@ import {createHash} from "node:crypto";
 import {Environment} from "../common/environment";
 import {ArtifactStore} from "../common/artifact-store";
 import type {StoredAttachment} from "../model/stored-attachment";
-import {PIPELINE_ATTACHMENT_LIMIT_BYTES, type PipelineArtifactKind} from "./user-request-pipeline";
+import {PIPELINE_ATTACHMENT_LIMIT_BYTES} from "./user-request-pipeline";
+import type {PipelineArtifactKind} from "./user-request-pipeline";
 
 export type InternalArtifactAttachmentInput = {
     artifactKind: PipelineArtifactKind;

@@ -4,7 +4,8 @@ import type {AiDownloadedFile} from "./telegram-attachments";
 import type {PreparedDocumentRag} from "./document-rag-pipeline";
 import type {OllamaRagArtifactDetails} from "./ollama-rag";
 import {persistInternalJsonArtifactAttachment} from "./internal-artifact-store";
-import {buildRagArtifactPayload, type RagArtifactPayload} from "./rag-artifact-payload";
+import {buildRagArtifactPayload} from "./rag-artifact-payload";
+import type {RagArtifactPayload} from "./rag-artifact-payload";
 
 function providerState(prepared: PreparedDocumentRag, details?: NonNullable<Parameters<typeof persistRagArtifactAttachment>[0]["details"]>): RagArtifactPayload["providerState"] {
     switch (prepared.provider) {

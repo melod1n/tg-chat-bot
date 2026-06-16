@@ -1,5 +1,5 @@
 import {Command} from "../base/command";
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {logError, oldReplyToMessage, randomValue} from "../util/utils";
 import {prepareTelegramMarkdownV2} from "../util/markdown-v2-renderer";
 import {Environment} from "../common/environment";
@@ -8,13 +8,13 @@ import {appLogger} from "../logging/logger";
 const logger = appLogger.child("command:choice");
 
 export class Choice extends Command {
-    command = "choice";
-    argsMode = "required" as const;
+    override command = "choice";
+    override argsMode = "required" as const;
 
-    title = Environment.commandTitles.choice;
-    description = Environment.commandDescriptions.choice;
+    override title = Environment.commandTitles.choice;
+    override description = Environment.commandDescriptions.choice;
 
-    async execute(msg: Message, match?: RegExpExecArray): Promise<void> {
+    override async execute(msg: Message, match?: RegExpExecArray): Promise<void> {
         logger.debug("execute", {chatId: msg.chat?.id, messageId: msg.message_id, match});
 
         const payload = match?.[3] || "";

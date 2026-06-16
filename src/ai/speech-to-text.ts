@@ -6,7 +6,7 @@ import {
     resolveEffectiveAiProviderForUser,
 } from "../common/user-ai-settings";
 import {providerDisplayName} from "./provider-aliases";
-import {AiDownloadedFile} from "./telegram-attachments";
+import type {AiDownloadedFile} from "./telegram-attachments";
 import {isOllamaSpeechToTextModel} from "./speech-to-text-models";
 import {createMistralClient, createOllamaClient, createOpenAiClient, resolveAiRuntimeTarget} from "./ai-runtime-target";
 import {Environment} from "../common/environment";

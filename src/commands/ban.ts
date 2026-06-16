@@ -1,17 +1,17 @@
 import {Command} from "../base/command";
 import {Requirements} from "../base/requirements";
 import {Requirement} from "../base/requirement";
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {bot, botUser} from "../index";
 import {fullName, logError, oldSendMessage, oldReplyToMessage} from "../util/utils";
 import {Environment} from "../common/environment";
 import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
 
 export class Ban extends Command {
-    title = Environment.commandTitles.ban;
-    description = Environment.commandDescriptions.ban;
+    override title = Environment.commandTitles.ban;
+    override description = Environment.commandDescriptions.ban;
 
-    requirements = Requirements.Build(
+    override requirements = Requirements.Build(
         Requirement.BOT_ADMIN,
         Requirement.CHAT,
         Requirement.CHAT_ADMIN,
@@ -19,7 +19,7 @@ export class Ban extends Command {
         Requirement.REPLY,
     );
 
-    async execute(msg: Message) {
+    override async execute(msg: Message) {
         if (!msg.reply_to_message || !msg.from || ! msg.reply_to_message.from) return;
 
         const user = msg.reply_to_message.from;

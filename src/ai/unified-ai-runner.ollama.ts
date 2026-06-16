@@ -5,10 +5,10 @@ import {Environment} from "../common/environment";
 import type {BoundaryValue} from "../common/boundary-types";
 import {bot, notesDir} from "../index";
 import {clamp, logError} from "../util/utils";
-import {TelegramStreamMessage} from "./telegram-stream-message";
-import {ChatMessage} from "./chat-messages-types";
-import {ChatRequest, Tool} from "ollama";
-import {ToolRuntimeContext} from "./tools/runtime";
+import type {TelegramStreamMessage} from "./telegram-stream-message";
+import type {ChatMessage} from "./chat-messages-types";
+import type {ChatRequest, Tool} from "ollama";
+import type {ToolRuntimeContext} from "./tools/runtime";
 import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
 import {loadOllamaModel, unloadAllOllamaModels} from "./tools/utils";
 import {createOllamaClient} from "./ai-runtime-target";
@@ -18,31 +18,18 @@ import {runToolRankStage} from "./tool-rank-stage";
 import {ensureToolsSelected} from "./tool-mappers.js";
 import {MEMORY_TOOL_NAMES} from "./tools/user-memory.js";
 
-import {
-    allToolSchemaNames,
-    dedupeToolCalls,
-    DEFAULT_OLLAMA_CONTEXT_SIZE,
-    isOllamaModelActive,
-    isRecord,
-    MAX_OLLAMA_CONTEXT_SIZE,
-    MAX_TOOL_ROUNDS,
-    MIN_OLLAMA_CONTEXT_SIZE,
-    roundStatus,
-    RuntimeConfigSnapshot,
-    safeJsonParseObject,
-    Think,
-    ToolCallData,
-    ToolExecutionMemory
-} from "./unified-ai-runner.shared";
+import {allToolSchemaNames, dedupeToolCalls, DEFAULT_OLLAMA_CONTEXT_SIZE, isOllamaModelActive, isRecord, MAX_OLLAMA_CONTEXT_SIZE, MAX_TOOL_ROUNDS, MIN_OLLAMA_CONTEXT_SIZE, roundStatus, safeJsonParseObject} from "./unified-ai-runner.shared";
+import type {RuntimeConfigSnapshot, Think, ToolCallData, ToolExecutionMemory} from "./unified-ai-runner.shared";
 import {executeToolBatchWithAdapter} from "./tool-batch-runner";
 import {decideToolLoopContinuation} from "./tool-loop-control";
 import {runToolLoopRounds} from "./tool-loop-runner";
 import {runSingleModelRequest} from "./model-call-stage";
 import {getToolPrompts} from "./tools/registry";
-import {GetNoteFileResult, GetNoteFileResultSchema} from "./tools/notes";
+import {GetNoteFileResultSchema} from "./tools/notes";
+import type {GetNoteFileResult} from "./tools/notes";
 import {getModelCapabilities} from "./provider-model-runtime";
 import {AiProvider} from "../model/ai-provider";
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 
 export async function runOllama(
     msg: Message,

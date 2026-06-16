@@ -1,15 +1,15 @@
 import {Command} from "../base/command";
 import {getRandomInt, logError, oldSendMessage} from "../util/utils";
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {Environment} from "../common/environment";
 
 export class RandomInt extends Command {
-    argsMode = "optional" as const;
+    override argsMode = "optional" as const;
 
-    title = Environment.commandTitles.randomInt;
-    description = Environment.commandDescriptions.randomInt;
+    override title = Environment.commandTitles.randomInt;
+    override description = Environment.commandDescriptions.randomInt;
 
-    async execute(msg: Message) {
+    override async execute(msg: Message) {
         if (!msg.text) return;
 
         const args = msg.text.trim().split(/\s+/).slice(1);
@@ -19,7 +19,7 @@ export class RandomInt extends Command {
         const min = values.length === 1 ? 1 : values[0];
         const max = values.length === 1 ? values[0] : values[1];
 
-        const sufficient = Number.isSafeInteger(min) && Number.isSafeInteger(max);
+        const sufficient = min !== undefined && max !== undefined && Number.isSafeInteger(min) && Number.isSafeInteger(max);
         if (sufficient && min === max) {
             await oldSendMessage(msg, Environment.getRandomIntRangeText(min, max, min)).catch(logError);
             return;

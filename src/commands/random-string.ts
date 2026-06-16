@@ -1,15 +1,15 @@
 import {Command} from "../base/command";
 import {getRandomInt, logError, replyToMessage} from "../util/utils";
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {Environment} from "../common/environment";
 
 export class RandomString extends Command {
-    argsMode = "optional" as const;
+    override argsMode = "optional" as const;
 
-    title = Environment.commandTitles.randomString;
-    description = Environment.commandDescriptions.randomString;
+    override title = Environment.commandTitles.randomString;
+    override description = Environment.commandDescriptions.randomString;
 
-    async execute(msg: Message) {
+    override async execute(msg: Message) {
         if (!msg.text) return;
 
         const [, lengthArg] = msg.text.trim().split(/\s+/);

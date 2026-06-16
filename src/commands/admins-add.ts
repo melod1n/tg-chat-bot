@@ -1,5 +1,5 @@
 import {Command} from "../base/command";
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {Requirements} from "../base/requirements";
 import {Requirement} from "../base/requirement";
 import {fullName, logError, oldSendMessage} from "../util/utils";
@@ -7,17 +7,17 @@ import {Environment} from "../common/environment";
 import {botUser} from "../index";
 
 export class AdminsAdd extends Command {
-    command = "addAdmin";
-    title = Environment.commandTitles.adminsAdd;
-    description = Environment.commandDescriptions.adminsAdd;
+    override command = "addAdmin";
+    override title = Environment.commandTitles.adminsAdd;
+    override description = Environment.commandDescriptions.adminsAdd;
 
-    requirements = Requirements.Build(
+    override requirements = Requirements.Build(
         Requirement.BOT_CREATOR,
         Requirement.REPLY,
         Requirement.CHAT
     );
 
-    async execute(msg: Message): Promise<void> {
+    override async execute(msg: Message): Promise<void> {
         if (!msg.reply_to_message || !msg.reply_to_message.from) return;
 
         const id = msg.reply_to_message.from.id;

@@ -1,4 +1,4 @@
-import {AiProvider} from "../model/ai-provider.js";
+import type {AiProvider} from "../model/ai-provider.js";
 import type {BoundaryValue} from "../common/boundary-types.js";
 import {Environment} from "../common/environment.js";
 import type {TelegramStreamMessage} from "./telegram-stream-message.js";

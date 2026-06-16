@@ -1,4 +1,4 @@
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {ChatCommand} from "../base/chat-command";
 import {Requirements} from "../base/requirements";
 import {Requirement} from "../base/requirement";
@@ -7,15 +7,15 @@ import {runUnifiedAi} from "../ai/unified-ai-runner";
 import {Environment} from "../common/environment";
 
 export class OllamaChat extends ChatCommand {
-    command = ["ollama", "ollama-chat", "ollama-voice", "think", "think-voice"];
-    argsMode = "required" as const;
+    override command = ["ollama", "ollama-chat", "ollama-voice", "think", "think-voice"];
+    override argsMode = "required" as const;
 
-    requirements = Requirements.Build(Requirement.BOT_CREATOR);
+    override requirements = Requirements.Build(Requirement.BOT_CREATOR);
 
-    title = Environment.commandTitles.ollamaChat;
-    description = Environment.commandDescriptions.ollamaChat;
+    override title = Environment.commandTitles.ollamaChat;
+    override description = Environment.commandDescriptions.ollamaChat;
 
-    async execute(msg: Message, match?: RegExpExecArray): Promise<void> {
+    override async execute(msg: Message, match?: RegExpExecArray): Promise<void> {
         const command = match?.[1]?.toLowerCase() ?? "";
         await runUnifiedAi({
             provider: AiProvider.OLLAMA,

@@ -1,18 +1,18 @@
 import {Command} from "../base/command";
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {downloadTelegramFile, extractImageFileId, logError, oldReplyToMessage, waveDistortSharp} from "../util/utils";
 import {bot} from "../index";
 import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
 import {Environment} from "../common/environment";
 
 export class Distort extends Command {
-    command = "distort";
-    argsMode = "optional" as const;
+    override command = "distort";
+    override argsMode = "optional" as const;
 
-    title = Environment.commandTitles.distort;
-    description = Environment.commandDescriptions.distort;
+    override title = Environment.commandTitles.distort;
+    override description = Environment.commandDescriptions.distort;
 
-    async execute(msg: Message, match?: RegExpExecArray): Promise<void> {
+    override async execute(msg: Message, match?: RegExpExecArray): Promise<void> {
         const chatId = msg.chat.id;
 
         const reply = msg.reply_to_message;

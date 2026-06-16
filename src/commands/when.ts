@@ -1,16 +1,16 @@
 import {Command} from "../base/command";
 import {getRandomInt, getRangedRandomInt, logError, oldReplyToMessage} from "../util/utils";
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {Environment} from "../common/environment";
 
 export class When extends Command {
-    command = ["when", "когда"];
-    argsMode = "required" as const;
+    override command = ["when", "когда"];
+    override argsMode = "required" as const;
 
-    title = Environment.commandTitles.when;
-    description = Environment.commandDescriptions.when;
+    override title = Environment.commandTitles.when;
+    override description = Environment.commandDescriptions.when;
 
-    async execute(msg: Message) {
+    override async execute(msg: Message) {
         let text = Environment.getWhenPrefixText();
 
         const type = getRandomInt(8);

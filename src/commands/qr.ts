@@ -1,5 +1,5 @@
 import {Command} from "../base/command";
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {escapeHtml, extractMessagePayload, logError, replyToMessage} from "../util/utils";
 import {bot, botUser} from "../index";
 import QRCode from "qrcode";
@@ -8,12 +8,12 @@ import {Environment} from "../common/environment";
 
 export class Qr extends Command {
 
-    argsMode = "optional" as const;
+    override argsMode = "optional" as const;
 
-    title = Environment.commandTitles.qr;
-    description = Environment.commandDescriptions.qr;
+    override title = Environment.commandTitles.qr;
+    override description = Environment.commandDescriptions.qr;
 
-    async execute(msg: Message, match?: RegExpExecArray): Promise<void> {
+    override async execute(msg: Message, match?: RegExpExecArray): Promise<void> {
         const chatId = msg.chat.id;
 
         let payload = extractMessagePayload(msg, match?.[3]);

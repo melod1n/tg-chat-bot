@@ -1,5 +1,5 @@
 import axios from "axios";
-import {InlineKeyboardMarkup, Message} from "typescript-telegram-bot-api";
+import type {InlineKeyboardMarkup, Message} from "typescript-telegram-bot-api";
 import {Environment} from "../common/environment";
 import {enqueueTelegramApiCall} from "./telegram-api-queue";
 

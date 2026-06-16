@@ -1,5 +1,5 @@
 import {Command} from "../base/command";
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {logError, randomValue} from "../util/utils";
 import {bot} from "../index";
 import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
@@ -9,10 +9,10 @@ type DiceEmoji = "🎲" | "🎯" | "🏀" | "⚽" | "🎳" | "🎰";
 const emojis: readonly DiceEmoji[] = ["🎲", "🎯", "🏀", "⚽", "🎳", "🎰"];
 
 export class Dice extends Command {
-    title = Environment.commandTitles.dice;
-    description = Environment.commandDescriptions.dice;
+    override title = Environment.commandTitles.dice;
+    override description = Environment.commandDescriptions.dice;
 
-    async execute(msg: Message): Promise<void> {
+    override async execute(msg: Message): Promise<void> {
         const split = msg.text?.split("/dice ");
         const secondPart = split?.[1]?.trim() || "";
         const requestedEmoji = secondPart as DiceEmoji;

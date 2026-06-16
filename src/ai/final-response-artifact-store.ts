@@ -1,4 +1,4 @@
-import {AiProvider} from "../model/ai-provider";
+import type {AiProvider} from "../model/ai-provider";
 import type {StoredAttachment} from "../model/stored-attachment";
 import {persistInternalJsonArtifactAttachment} from "./internal-artifact-store";
 

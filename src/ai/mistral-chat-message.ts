@@ -110,4 +110,4 @@ export type MistralChatMessage =
     | MistralSystemMessage
     | MistralToolMessage
     | MistralUserMessage
-import {AiJsonObject} from "./tool-types";
+import type {AiJsonObject} from "./tool-types";

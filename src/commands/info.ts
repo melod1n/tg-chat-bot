@@ -1,5 +1,5 @@
 import {ChatCommand} from "../base/chat-command";
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {callbackCommands, commands} from "../index";
 import {Environment} from "../common/environment";
 import {logError, replyToMessage} from "../util/utils";
@@ -11,12 +11,12 @@ import {resolveEffectiveAiProviderForUser} from "../common/user-ai-settings";
 import {getFormattedCapabilities} from "../ai/provider-model-runtime";
 
 export class Info extends Command {
-    command = ["info", "v"];
+    override command = ["info", "v"];
 
-    title = Environment.commandTitles.info;
-    description = Environment.commandDescriptions.info;
+    override title = Environment.commandTitles.info;
+    override description = Environment.commandDescriptions.info;
 
-    async execute(msg: Message): Promise<void> {
+    override async execute(msg: Message): Promise<void> {
         if (!msg.from) return;
 
         const getToolsInfo = async () => {

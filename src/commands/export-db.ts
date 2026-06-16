@@ -1,5 +1,6 @@
 import {Command} from "../base/command";
-import {FileOptions, Message} from "typescript-telegram-bot-api";
+import {FileOptions} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {Requirements} from "../base/requirements";
 import {Requirement} from "../base/requirement";
 import {Environment} from "../common/environment";
@@ -7,17 +8,18 @@ import fs from "node:fs";
 import {logError, replyToMessage, sendErrorPlaceholder} from "../util/utils";
 import {bot} from "../index";
 import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
-import {DatabaseManager, type DatabaseBackupArtifact} from "../db/database-manager";
+import {DatabaseManager} from "../db/database-manager";
+import type {DatabaseBackupArtifact} from "../db/database-manager";
 
 export class ExportDb extends Command {
 
-    command = ["exportdb"];
+    override command = ["exportdb"];
 
-    argsMode = "none" as const;
+    override argsMode = "none" as const;
 
-    requirements = Requirements.Build(Requirement.BOT_CREATOR);
+    override requirements = Requirements.Build(Requirement.BOT_CREATOR);
 
-    async execute(msg: Message): Promise<void> {
+    override async execute(msg: Message): Promise<void> {
         let backups: DatabaseBackupArtifact[] = [];
         try {
             backups = await DatabaseManager.exportBackupArtifacts();

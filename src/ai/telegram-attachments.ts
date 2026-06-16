@@ -1,10 +1,10 @@
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {bot} from "../index";
 import {downloadTelegramFile, logError} from "../util/utils";
 import fs from "node:fs";
 import path from "node:path";
 import {Environment} from "../common/environment";
-import {StoredAttachment, StoredAttachmentKind} from "../model/stored-attachment";
+import type {StoredAttachment, StoredAttachmentKind} from "../model/stored-attachment";
 import {performFFmpeg} from "../util/ffmpeg";
 import ffmpeg from "fluent-ffmpeg";
 import {AsyncSemaphore, KeyedAsyncLock} from "../util/async-lock";

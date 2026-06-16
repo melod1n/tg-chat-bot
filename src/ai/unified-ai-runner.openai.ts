@@ -1,9 +1,10 @@
-import {Message} from "typescript-telegram-bot-api";
-import {OpenAI, toFile} from "openai";
+import type {Message} from "typescript-telegram-bot-api";
+import {toFile} from "openai";
+import type {OpenAI} from "openai";
 import {Environment} from "../common/environment";
-import {TelegramStreamMessage} from "./telegram-stream-message";
-import {ToolRuntimeContext} from "./tools/runtime";
-import {OpenAIChatMessage} from "./openai-chat-message";
+import type {TelegramStreamMessage} from "./telegram-stream-message";
+import type {ToolRuntimeContext} from "./tools/runtime";
+import type {OpenAIChatMessage} from "./openai-chat-message";
 import type {
     ResponseCreateParamsNonStreaming,
     ResponseCreateParamsStreaming,
@@ -13,23 +14,8 @@ import type {
 import {createOpenAiClient} from "./ai-runtime-target";
 import {aiLog, aiLogDuration, aiLogMessageIdentity, aiLogProviderTarget, aiLogToolCall} from "../logging/ai-logger";
 
-import {
-    allToolSchemaNames,
-    AsyncIterableStream,
-    collectOpenAiResponseCodeInterpreterCalls,
-    collectOpenAiResponseImages,
-    collectOpenAiResponseText,
-    MAX_TOOL_ROUNDS,
-    OPENAI_IMAGE_PARTIALS,
-    openAiResponseItemCallId,
-    OpenAiResponseLike,
-    OpenAiResponseOutputItem,
-    RuntimeConfigSnapshot,
-    safeJsonParseObject,
-    showOpenAiGeneratedImage,
-    ToolCallData,
-    ToolExecutionMemory
-} from "./unified-ai-runner.shared";
+import {allToolSchemaNames, collectOpenAiResponseCodeInterpreterCalls, collectOpenAiResponseImages, collectOpenAiResponseText, MAX_TOOL_ROUNDS, OPENAI_IMAGE_PARTIALS, openAiResponseItemCallId, safeJsonParseObject, showOpenAiGeneratedImage} from "./unified-ai-runner.shared";
+import type {AsyncIterableStream, OpenAiResponseLike, OpenAiResponseOutputItem, RuntimeConfigSnapshot, ToolCallData, ToolExecutionMemory} from "./unified-ai-runner.shared";
 import {executeToolBatchWithAdapter} from "./tool-batch-runner";
 import {decideToolLoopContinuation} from "./tool-loop-control";
 import {runToolLoopRounds} from "./tool-loop-runner";
@@ -37,7 +23,7 @@ import {runSingleModelRequest} from "./model-call-stage";
 import {ensureToolsSelected} from "./tool-mappers.js";
 import {MEMORY_TOOL_NAMES} from "./tools/user-memory.js";
 import {logError} from "../util/utils";
-import {AiDownloadedFile} from "./telegram-attachments";
+import type {AiDownloadedFile} from "./telegram-attachments";
 import {AiProvider} from "../model/ai-provider";
 import {getProviderAdapter} from "./provider-adapters";
 import {runToolRankStage} from "./tool-rank-stage";
@@ -133,14 +119,17 @@ export async function runOpenAi(
                     });
                     const images = collectOpenAiResponseImages(response);
                     if (images.length) {
-                        await showOpenAiGeneratedImage(
-                            streamMessage,
-                            sourceMessage,
-                            images[images.length - 1],
-                            `final_${round}`,
-                            Environment.getImageGenDoneText(config.openAiImageTarget.model),
-                            true,
-                        );
+                        const image = images[images.length - 1];
+                        if (image) {
+                            await showOpenAiGeneratedImage(
+                                streamMessage,
+                                sourceMessage,
+                                image,
+                                `final_${round}`,
+                                Environment.getImageGenDoneText(config.openAiImageTarget.model),
+                                true,
+                            );
+                        }
                     }
 
                     const codeInterpreterCalls = collectOpenAiResponseCodeInterpreterCalls(response);
@@ -344,14 +333,17 @@ export async function runOpenAi(
 
                 const images = collectOpenAiResponseImages(completedResponse);
                 if (images.length) {
-                    await showOpenAiGeneratedImage(
-                        streamMessage,
-                        sourceMessage,
-                        images[images.length - 1],
-                        `final_${round}`,
-                        Environment.getImageGenDoneText(config.openAiImageTarget.model),
-                        true,
-                    );
+                    const image = images[images.length - 1];
+                    if (image) {
+                        await showOpenAiGeneratedImage(
+                            streamMessage,
+                            sourceMessage,
+                            image,
+                            `final_${round}`,
+                            Environment.getImageGenDoneText(config.openAiImageTarget.model),
+                            true,
+                        );
+                    }
                 }
 
                 const codeInterpreterCalls = collectOpenAiResponseCodeInterpreterCalls(completedResponse);

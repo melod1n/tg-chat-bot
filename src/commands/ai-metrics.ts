@@ -1,4 +1,4 @@
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {Command} from "../base/command.js";
 import {Requirements} from "../base/requirements.js";
 import {Requirement} from "../base/requirement.js";
@@ -7,15 +7,15 @@ import {buildAiMetricsReport, replyWithTrimmedText} from "./ai-observability.js"
 import {logError, sendErrorPlaceholder} from "../util/utils.js";
 
 export class AIMetrics extends Command {
-    command = ["aimetrics", "metrics"];
-    argsMode = "none" as const;
+    override command = ["aimetrics", "metrics"];
+    override argsMode = "none" as const;
 
-    requirements = Requirements.Build(Requirement.BOT_ADMIN);
+    override requirements = Requirements.Build(Requirement.BOT_ADMIN);
 
-    title = Environment.commandTitles.aiMetrics;
-    description = Environment.commandDescriptions.aiMetrics;
+    override title = Environment.commandTitles.aiMetrics;
+    override description = Environment.commandDescriptions.aiMetrics;
 
-    async execute(msg: Message): Promise<void> {
+    override async execute(msg: Message): Promise<void> {
         try {
             const text = await buildAiMetricsReport();
             await replyWithTrimmedText(msg, text);

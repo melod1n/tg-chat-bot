@@ -1,13 +1,13 @@
 import {logError, sendMessage} from "../util/utils";
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {Command} from "../base/command";
 import {Environment} from "../common/environment";
 
 export class Ping extends Command {
-    title = Environment.commandTitles.ping;
-    description = Environment.commandDescriptions.ping;
+    override title = Environment.commandTitles.ping;
+    override description = Environment.commandDescriptions.ping;
 
-    async execute(msg: Message) {
+    override async execute(msg: Message) {
         let d = new Date();
         const u = (n: number): string => n > 9 ? n.toString() : `0${n}`;
         const date = `${u(d.getDate())}.${u(d.getMonth() + 1)}.${d.getFullYear()}`;

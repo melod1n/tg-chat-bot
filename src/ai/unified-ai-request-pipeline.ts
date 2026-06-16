@@ -1,11 +1,13 @@
 import {AiProvider} from "../model/ai-provider";
 import {AI_VOICE_MODE_TRANSCRIPT, DEFAULT_AI_RESPONSE_LANGUAGE} from "../common/user-ai-settings";
 import {Environment} from "../common/environment";
-import {UserRequestPipeline, type UserRequestPipelineState, type UserRequestPipelineStage} from "./user-request-pipeline";
+import {UserRequestPipeline} from "./user-request-pipeline";
+import type {UserRequestPipelineState, UserRequestPipelineStage} from "./user-request-pipeline";
 import {PipelineFallbackNotifier} from "./user-request-pipeline/fallback-notifier";
 import {buildToolRankFallbackTargetDetails} from "./user-request-pipeline/fallback-target-details";
 import {mergeReplyChainDownloads, shouldPreferCurrentDownloads} from "./reply-chain-downloads";
-import {attachmentsToDownloadedFiles, type AiDownloadedFile} from "./telegram-attachments";
+import {attachmentsToDownloadedFiles} from "./telegram-attachments";
+import type {AiDownloadedFile} from "./telegram-attachments";
 import type {TelegramStreamMessage} from "./telegram-stream-message";
 import type {ChatMessage} from "./chat-messages-types";
 import type {OpenAIChatMessage} from "./openai-chat-message";
@@ -16,18 +18,8 @@ import {persistRagArtifactAttachment} from "./rag-artifact-store";
 import {persistTranscriptArtifactAttachment} from "./transcript-artifact-store";
 import type {ToolRuntimeContext} from "./tools/runtime";
 import {recordPipelineFallback, recordRagRun} from "../common/ai-observability.js";
-import {
-    appendTranscriptToChatMessages,
-    collectTextMessages,
-    initialStatus,
-    providerName,
-    RuntimeConfigSnapshot,
-    stripAudioFromRunnerMessages,
-    toolRuntimeContextFromDownloads,
-    transcribeAudioIfNeeded,
-    collectStoredReplyChainAttachments,
-    UnifiedRunOptions,
-} from "./unified-ai-runner.shared";
+import {appendTranscriptToChatMessages, collectTextMessages, initialStatus, providerName, stripAudioFromRunnerMessages, toolRuntimeContextFromDownloads, transcribeAudioIfNeeded, collectStoredReplyChainAttachments} from "./unified-ai-runner.shared";
+import type {RuntimeConfigSnapshot, UnifiedRunOptions} from "./unified-ai-runner.shared";
 import {aiLog} from "../logging/ai-logger";
 import {isTranscribableAudioDownload} from "./speech-to-text";
 

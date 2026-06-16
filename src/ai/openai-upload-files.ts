@@ -1,11 +1,12 @@
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import fs from "node:fs";
 import path from "node:path";
 import {bot} from "../index.js";
 import {Environment} from "../common/environment.js";
 import {logError} from "../util/utils.js";
 import {errorMessage} from "./unified-ai-runner.shared.js";
-import {SendFileAttachmentResult, SendFileAttachmentResultSchema} from "./tools/files.js";
+import {SendFileAttachmentResultSchema} from "./tools/files.js";
+import type {SendFileAttachmentResult} from "./tools/files.js";
 
 export async function tryToUploadFiles(
     msg: Message,

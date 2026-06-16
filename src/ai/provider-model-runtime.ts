@@ -2,17 +2,10 @@ import {AiProvider} from "../model/ai-provider";
 import {AiModelCapabilities} from "../model/ai-model-capabilities";
 import {Environment} from "../common/environment";
 import {logError} from "../util/utils";
-import {AiCapabilityInfo} from "../model/ai-capability-info";
+import type {AiCapabilityInfo} from "../model/ai-capability-info";
 import {isOllamaSpeechToTextModel} from "./speech-to-text-models";
-import {
-    AiCapabilityName,
-    AiRuntimeTarget,
-    createMistralClient,
-    createOllamaClient,
-    createOpenAiClient,
-    resolveAiRuntimeTarget,
-    sameRuntimeEndpoint,
-} from "./ai-runtime-target";
+import {createMistralClient, createOllamaClient, createOpenAiClient, resolveAiRuntimeTarget, sameRuntimeEndpoint} from "./ai-runtime-target";
+import type {AiCapabilityName, AiRuntimeTarget} from "./ai-runtime-target";
 
 const CAPABILITY_NAMES: AiCapabilityName[] = [
     "chat",

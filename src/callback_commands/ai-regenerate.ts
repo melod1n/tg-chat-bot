@@ -1,9 +1,9 @@
-import {CallbackQuery, Message} from "typescript-telegram-bot-api";
+import type {CallbackQuery, Message} from "typescript-telegram-bot-api";
 import {CallbackCommand} from "../base/callback-command";
 import {Requirements} from "../base/requirements";
 import {Requirement} from "../base/requirement";
 import {MessageStore} from "../common/message-store";
-import {StoredMessage} from "../model/stored-message";
+import type {StoredMessage} from "../model/stored-message";
 import {cutPrefixes, logError} from "../util/utils";
 import {runUnifiedAi} from "../ai/unified-ai-runner";
 import {AI_REGENERATE_CALLBACK, parseAiRegenerateCallbackData} from "../ai/regenerate-callback";
@@ -11,12 +11,12 @@ import {resolveEffectiveAiProviderForUser} from "../common/user-ai-settings";
 import {Environment} from "../common/environment";
 
 export class AiRegenerate extends CallbackCommand {
-    data = AI_REGENERATE_CALLBACK;
-    text = Environment.aiRegenerateCallbackText;
+    override data = AI_REGENERATE_CALLBACK;
+    override text = Environment.aiRegenerateCallbackText;
 
-    requirements = Requirements.Build(Requirement.SAME_USER);
+    override requirements = Requirements.Build(Requirement.SAME_USER);
 
-    async execute(query: CallbackQuery): Promise<void> {
+    override async execute(query: CallbackQuery): Promise<void> {
         if (!query.message || !query.data) return;
 
         const parsed = parseAiRegenerateCallbackData(query.data);

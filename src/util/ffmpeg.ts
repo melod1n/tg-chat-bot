@@ -1,4 +1,4 @@
-import {FfmpegCommand} from "fluent-ffmpeg";
+import type {FfmpegCommand} from "fluent-ffmpeg";
 
 export async function performFFmpeg(buildFFmpeg: () => FfmpegCommand): Promise<void> {
     return new Promise((resolve, reject) => {

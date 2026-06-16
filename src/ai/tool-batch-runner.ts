@@ -1,5 +1,6 @@
 import type {AiProviderAdapter} from "./provider-adapters.js";
-import {executeToolBatch, type ToolCallData, type ToolExecutionMemory} from "./unified-ai-runner.shared.js";
+import {executeToolBatch} from "./unified-ai-runner.shared.js";
+import type {ToolCallData, ToolExecutionMemory} from "./unified-ai-runner.shared.js";
 import type {TelegramStreamMessage} from "./telegram-stream-message.js";
 import type {ToolRuntimeContext} from "./tools/runtime.js";
 

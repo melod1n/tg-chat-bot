@@ -1,6 +1,6 @@
 /* eslint-disable no-unused-vars */
-import {CallbackQuery, InlineKeyboardButton} from "typescript-telegram-bot-api";
-import {Requirements} from "./requirements";
+import type {CallbackQuery, InlineKeyboardButton} from "typescript-telegram-bot-api";
+import type {Requirements} from "./requirements";
 import {bot} from "../index";
 import {logError} from "../util/utils";
 import {enqueueTelegramApiCall} from "../util/telegram-api-queue";

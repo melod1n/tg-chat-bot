@@ -1,4 +1,4 @@
-import {AiProvider} from "./ai-provider.js";
+import type {AiProvider} from "./ai-provider.js";
 
 export type AiEndpointInfo = {
     provider?: AiProvider;

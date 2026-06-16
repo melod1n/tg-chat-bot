@@ -1,18 +1,14 @@
 import type {ChatCompletionCreateParamsNonStreaming, ChatCompletionMessageParam} from "openai/resources/chat/completions";
-import {ChatRequest} from "ollama";
-import {BoundaryValue} from "../common/boundary-types.js";
+import type {ChatRequest} from "ollama";
+import type {BoundaryValue} from "../common/boundary-types.js";
 import {ToolRankerFallbackPolicy} from "../common/policies.js";
 import {AiProvider} from "../model/ai-provider.js";
 import {createMistralClient, createOllamaClient, createOpenAiClient, sameRuntimeEndpoint} from "./ai-runtime-target.js";
 import {aiLog, aiLogDuration, aiLogProviderTarget} from "../logging/ai-logger.js";
-import {providerChatTarget, RuntimeConfigSnapshot} from "./unified-ai-runner.shared.js";
-import {
-    buildRankerContext,
-    buildRankerTarget,
-    buildToolRankerPrompt,
-    filterRankedTools,
-    ToolRankerSelection,
-} from "./tool-ranker-pipeline.js";
+import {providerChatTarget} from "./unified-ai-runner.shared.js";
+import type {RuntimeConfigSnapshot} from "./unified-ai-runner.shared.js";
+import {buildRankerContext, buildRankerTarget, buildToolRankerPrompt, filterRankedTools} from "./tool-ranker-pipeline.js";
+import type {ToolRankerSelection} from "./tool-ranker-pipeline.js";
 import {allToolSchemaNames} from "./unified-ai-runner.shared.js";
 import {sanitizeToolRankerResult} from "./tool-ranker-metadata.js";
 import {resolveToolRankerFallbackSelection} from "./tool-ranker-fallback.js";

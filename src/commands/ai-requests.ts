@@ -1,4 +1,4 @@
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {Command} from "../base/command.js";
 import {Requirements} from "../base/requirements.js";
 import {Requirement} from "../base/requirement.js";
@@ -24,15 +24,15 @@ function formatRequestLine(index: number, request: Awaited<ReturnType<typeof Dat
 }
 
 export class AIRequests extends Command {
-    command = ["airequests"];
-    argsMode = "none" as const;
+    override command = ["airequests"];
+    override argsMode = "none" as const;
 
-    requirements = Requirements.Build(Requirement.BOT_ADMIN);
+    override requirements = Requirements.Build(Requirement.BOT_ADMIN);
 
-    title = Environment.commandTitles.aiRequests;
-    description = Environment.commandDescriptions.aiRequests;
+    override title = Environment.commandTitles.aiRequests;
+    override description = Environment.commandDescriptions.aiRequests;
 
-    async execute(msg: Message): Promise<void> {
+    override async execute(msg: Message): Promise<void> {
         try {
             const requests = (await DatabaseManager.getAllAiRequests()).slice(-10).reverse();
             const lines = [

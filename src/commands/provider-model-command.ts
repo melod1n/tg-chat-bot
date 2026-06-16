@@ -1,4 +1,4 @@
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {Command} from "../base/command";
 import {Requirement} from "../base/requirement";
 import {Requirements} from "../base/requirements";
@@ -20,8 +20,8 @@ type ProviderModelCommandOptions = {
 export abstract class ProviderModelCommand extends Command {
     protected readonly provider: AiProvider;
 
-    title: string;
-    description: string;
+    override title: string;
+    override description: string;
 
     protected constructor(options: ProviderModelCommandOptions) {
         super();
@@ -32,17 +32,17 @@ export abstract class ProviderModelCommand extends Command {
 }
 
 export class ProviderGetModelCommand extends ProviderModelCommand {
-    async execute(msg: Message): Promise<void> {
+    override async execute(msg: Message): Promise<void> {
         logger.debug("get_model", {provider: this.provider, chatId: msg.chat?.id, messageId: msg.message_id});
         await replyToMessage({message: msg, text: await formatRuntimeModelInfo(this.provider)}).catch(logError);
     }
 }
 
 export class ProviderSetModelCommand extends ProviderModelCommand {
-    argsMode = "required" as const;
-    requirements = Requirements.Build(Requirement.BOT_CREATOR);
+    override argsMode = "required" as const;
+    override requirements = Requirements.Build(Requirement.BOT_CREATOR);
 
-    async execute(msg: Message, match?: RegExpExecArray | null): Promise<void> {
+    override async execute(msg: Message, match?: RegExpExecArray | null): Promise<void> {
         const newModel = match?.[3]?.trim();
         logger.info("set_model.request", {provider: this.provider, hasModel: !!newModel, chatId: msg.chat?.id, messageId: msg.message_id});
 
@@ -59,9 +59,9 @@ export class ProviderSetModelCommand extends ProviderModelCommand {
 }
 
 export class ProviderListModelsCommand extends ProviderModelCommand {
-    requirements = Requirements.Build(Requirement.BOT_CREATOR);
+    override requirements = Requirements.Build(Requirement.BOT_CREATOR);
 
-    async execute(msg: Message): Promise<void> {
+    override async execute(msg: Message): Promise<void> {
         try {
             logger.info("list_models.request", {provider: this.provider, chatId: msg.chat?.id, messageId: msg.message_id});
             const models = (await listProviderModels(this.provider)).sort((a, b) => a.localeCompare(b));

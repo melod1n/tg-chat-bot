@@ -1,4 +1,4 @@
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {DatabaseManager} from "../db/database-manager.js";
 import type {AttachmentDbRow} from "../db/db-types.js";
 import {replyToMessage} from "../util/utils.js";

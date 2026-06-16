@@ -1,4 +1,4 @@
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {chatCommandToString, delay, logError, sendMessage} from "../util/utils";
 import {Command} from "../base/command";
 import {commands} from "../index";
@@ -6,12 +6,12 @@ import {TelegramError} from "typescript-telegram-bot-api/dist/errors";
 import {Environment} from "../common/environment";
 
 export class Help extends Command {
-    command = ["h", "help"];
+    override command = ["h", "help"];
 
-    title = Environment.commandTitles.help;
-    description = Environment.commandDescriptions.help;
+    override title = Environment.commandTitles.help;
+    override description = Environment.commandDescriptions.help;
 
-    async execute(msg: Message) {
+    override async execute(msg: Message) {
         if (!msg.from) return;
         let text = Environment.commandsHeaderText;
 

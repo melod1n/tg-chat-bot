@@ -4,7 +4,8 @@ import {Environment} from "../common/environment";
 import {ifTrue, logError, replyToMessage} from "../util/utils";
 import {createAiCancelRequest, finishAiRequest, setAiCancelMessageId} from "./cancel-registry";
 import {TelegramStreamMessage} from "./telegram-stream-message";
-import {AiDownloadedFile, attachmentsToDownloadedFiles, cleanupDownloads} from "./telegram-attachments";
+import type {AiDownloadedFile} from "./telegram-attachments";
+import {attachmentsToDownloadedFiles, cleanupDownloads} from "./telegram-attachments";
 import {aiProviderRequestQueue} from "./provider-request-queue";
 import {
     AI_VOICE_MODE_TRANSCRIPT,
@@ -18,26 +19,15 @@ import {
 import {buildAiRegenerateCallbackData} from "./regenerate-callback";
 import {aiLog, aiLogDuration, aiLogMessageIdentity, aiLogProviderTarget} from "../logging/ai-logger";
 
-import {
-    AI_REQUEST_TIMEOUT_MS,
-    collectCachedMessageAttachments,
-    collectRequestedAttachmentKinds,
-    hasAudioAttachmentKind,
-    isAbortError,
-    providerName,
-    rejectUnsupportedAttachments,
-    resolveAiRequestQueueTarget,
-    RuntimeConfigSnapshot,
-    snapshotModel,
-    snapshotRuntimeConfig,
-    UnifiedRunOptions
-} from "./unified-ai-runner.shared";
+import {AI_REQUEST_TIMEOUT_MS, collectCachedMessageAttachments, collectRequestedAttachmentKinds, hasAudioAttachmentKind, isAbortError, providerName, rejectUnsupportedAttachments, resolveAiRequestQueueTarget, snapshotModel, snapshotRuntimeConfig} from "./unified-ai-runner.shared";
+import type {RuntimeConfigSnapshot, UnifiedRunOptions} from "./unified-ai-runner.shared";
 import {prepareUnifiedAiRequestPipeline} from "./unified-ai-request-pipeline";
 import {persistErrorArtifactAttachment} from "./final-response-artifact-store";
 import {runUnifiedAiResponsePipeline} from "./unified-ai-response-pipeline";
 import {AiRequestStore} from "../common/ai-request-store";
 import type {StoredAiRequestStatus} from "../model/stored-ai-request";
 import {recordAiRequestFinish, recordAiRequestStart} from "../common/ai-observability.js";
+import {botUser} from "../index";
 
 export type {ToolCallData} from "./unified-ai-runner.shared";
 export {snapshotModel, providerTargets, ollamaModelNames} from "./unified-ai-runner.shared";
@@ -163,7 +153,7 @@ export async function runUnifiedAi(options: UnifiedRunOptions): Promise<void> {
     if (cached.missing.length) {
         await replyToMessage({
             message: options.msg,
-            text: Environment.getAttachmentMissingFromCacheText(cached.missing[0].fileName),
+            text: Environment.getAttachmentMissingFromCacheText(cached.missing[0]?.fileName ?? ""),
         }).catch(logError);
         aiLog("warn", "run.rejected.missing_attachment_cache", {
             requestId: options.requestId ?? `pending:${options.msg.chat.id}:${options.msg.message_id}`,
@@ -195,7 +185,8 @@ export async function runUnifiedAi(options: UnifiedRunOptions): Promise<void> {
         options.targetMessage,
         options.provider,
         options.isGuestMsg,
-        imageOutputMode
+        imageOutputMode,
+        botUser?.is_premium ?? false,
     );
     cancel.onCancel = () => streamMessage.cancel(cancel.provider);
     const queueTarget = resolveAiRequestQueueTarget(options, config, requestedAttachmentKinds);

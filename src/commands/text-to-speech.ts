@@ -1,4 +1,4 @@
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {Command} from "../base/command";
 import {parseProviderToken} from "../ai/provider-aliases";
 import {
@@ -10,13 +10,13 @@ import {logError, replyToMessage} from "../util/utils";
 import {Environment} from "../common/environment";
 
 export class TextToSpeech extends Command {
-    command = ["tts", "say", "voice"];
-    argsMode = "optional" as const;
+    override command = ["tts", "say", "voice"];
+    override argsMode = "optional" as const;
 
-    title = Environment.commandTitles.textToSpeech;
-    description = Environment.commandDescriptions.textToSpeech;
+    override title = Environment.commandTitles.textToSpeech;
+    override description = Environment.commandDescriptions.textToSpeech;
 
-    async execute(msg: Message, match?: RegExpExecArray | null): Promise<void> {
+    override async execute(msg: Message, match?: RegExpExecArray | null): Promise<void> {
         if (!msg.from) return;
 
         const args = match?.[3]?.trim() ?? "";

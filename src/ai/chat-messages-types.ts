@@ -1,8 +1,8 @@
-import {AiToolCall} from "./tool-types";
-import {OllamaChatMessage} from "./ollama-chat-message";
-import {MistralChatMessage} from "./mistral-chat-message";
-import {MessageAudioPart, MessageImagePart} from "../common/message-part";
-import {OpenAIChatMessage} from "./openai-chat-message";
+import type {AiToolCall} from "./tool-types";
+import type {OllamaChatMessage} from "./ollama-chat-message";
+import type {MistralChatMessage} from "./mistral-chat-message";
+import type {MessageAudioPart, MessageImagePart} from "../common/message-part";
+import type {OpenAIChatMessage} from "./openai-chat-message";
 
 export type ChatMessage = {
     role: "system" | "user" | "assistant" | "tool";

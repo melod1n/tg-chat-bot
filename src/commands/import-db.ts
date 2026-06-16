@@ -1,22 +1,23 @@
 import {Command} from "../base/command";
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {Requirements} from "../base/requirements";
 import {Requirement} from "../base/requirement";
 import {bot} from "../index";
-import {DatabaseManager, type DatabaseBackupPayload} from "../db/database-manager";
+import {DatabaseManager} from "../db/database-manager";
+import type {DatabaseBackupPayload} from "../db/database-manager";
 import {downloadTelegramFile, logError, replyToMessage, sendErrorPlaceholder} from "../util/utils";
 import {Environment} from "../common/environment";
 import {MessageStore} from "../common/message-store";
 import {UserStore} from "../common/user-store";
 
 export class ImportDb extends Command {
-    command = ["importdb"];
+    override command = ["importdb"];
 
-    argsMode = "optional" as const;
+    override argsMode = "optional" as const;
 
-    requirements = Requirements.Build(Requirement.BOT_CREATOR);
+    override requirements = Requirements.Build(Requirement.BOT_CREATOR);
 
-    async execute(msg: Message, match?: RegExpExecArray | null): Promise<void> {
+    override async execute(msg: Message, match?: RegExpExecArray | null): Promise<void> {
         try {
             const payloadText = await this.resolvePayloadText(msg, match);
             if (!payloadText) {

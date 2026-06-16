@@ -1,12 +1,13 @@
 import {AiProvider} from "../model/ai-provider";
-import {AiDownloadedFile} from "./telegram-attachments";
-import {TelegramStreamMessage} from "./telegram-stream-message";
-import {deleteMistralLibrary, RuntimeConfigSnapshot, MistralDocumentReference, prepareMistralDocuments} from "./unified-ai-runner.shared";
-import {MistralChatMessage} from "./mistral-chat-message";
-import {OllamaChatMessage} from "./ollama-chat-message";
+import type {AiDownloadedFile} from "./telegram-attachments";
+import type {TelegramStreamMessage} from "./telegram-stream-message";
+import {deleteMistralLibrary, prepareMistralDocuments} from "./unified-ai-runner.shared";
+import type {RuntimeConfigSnapshot, MistralDocumentReference} from "./unified-ai-runner.shared";
+import type {MistralChatMessage} from "./mistral-chat-message";
+import type {OllamaChatMessage} from "./ollama-chat-message";
 import {prepareOllamaDocumentRag} from "./ollama-rag";
 import type {OllamaRagArtifactDetails} from "./ollama-rag";
-import {OpenAIChatMessage} from "./openai-chat-message";
+import type {OpenAIChatMessage} from "./openai-chat-message";
 import {createOpenAiClient, createOllamaClient} from "./ai-runtime-target";
 import {prepareOpenAiDocumentRag} from "./unified-ai-runner.openai";
 

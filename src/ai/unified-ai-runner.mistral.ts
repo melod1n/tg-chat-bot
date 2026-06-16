@@ -1,7 +1,7 @@
 import {Environment} from "../common/environment";
-import {TelegramStreamMessage} from "./telegram-stream-message";
-import {ToolRuntimeContext} from "./tools/runtime";
-import {MistralChatMessage} from "./mistral-chat-message";
+import type {TelegramStreamMessage} from "./telegram-stream-message";
+import type {ToolRuntimeContext} from "./tools/runtime";
+import type {MistralChatMessage} from "./mistral-chat-message";
 import {createMistralClient} from "./ai-runtime-target";
 import {aiLog, aiLogDuration, aiLogProviderTarget, aiLogToolCall} from "../logging/ai-logger";
 import {AiProvider} from "../model/ai-provider";
@@ -10,20 +10,13 @@ import {runToolRankStage} from "./tool-rank-stage";
 import {ensureToolsSelected} from "./tool-mappers.js";
 import {MEMORY_TOOL_NAMES} from "./tools/user-memory.js";
 
-import {
-    MAX_TOOL_ROUNDS,
-    MistralDocumentReference,
-    roundStatus,
-    RuntimeConfigSnapshot,
-    StreamingToolCallAccumulator,
-    ToolCallData,
-    ToolExecutionMemory
-} from "./unified-ai-runner.shared";
+import {MAX_TOOL_ROUNDS, roundStatus, StreamingToolCallAccumulator} from "./unified-ai-runner.shared";
+import type {MistralDocumentReference, RuntimeConfigSnapshot, ToolCallData, ToolExecutionMemory} from "./unified-ai-runner.shared";
 import {executeToolBatchWithAdapter} from "./tool-batch-runner";
 import {decideToolLoopContinuation} from "./tool-loop-control";
 import {runToolLoopRounds} from "./tool-loop-runner";
 import {runSingleModelRequest} from "./model-call-stage";
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 
 export async function runMistral(
     msg: Message,

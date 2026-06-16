@@ -3,8 +3,8 @@ import {Environment} from "../common/environment";
 
 export class Cancel extends CallbackCommand {
 
-    text = Environment.cancelText;
-    data = "";
+    override text = Environment.cancelText;
+    override data = "";
 
     constructor(text?: string, data?: string) {
         super();
@@ -17,7 +17,7 @@ export class Cancel extends CallbackCommand {
         return new Cancel(undefined, data);
     }
 
-    async execute(): Promise<void> {
+    override async execute(): Promise<void> {
         return Promise.resolve();
     }
 }

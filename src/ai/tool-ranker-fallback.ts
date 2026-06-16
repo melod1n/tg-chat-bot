@@ -1,5 +1,6 @@
 import {ToolRankerFallbackPolicy} from "../common/policies.js";
-import {decidePipelineFallback, type PipelineFallbackDecision} from "./user-request-pipeline/fallback-executor.js";
+import {decidePipelineFallback} from "./user-request-pipeline/fallback-executor.js";
+import type {PipelineFallbackDecision} from "./user-request-pipeline/fallback-executor.js";
 import {MEMORY_TOOL_NAMES} from "./tools/user-memory.js";
 
 const DEFAULT_TOOL_NAMES = [

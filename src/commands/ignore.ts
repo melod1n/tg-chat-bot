@@ -1,16 +1,16 @@
 import {Command} from "../base/command";
 import {Requirements} from "../base/requirements";
 import {Requirement} from "../base/requirement";
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {fullName, logError, oldSendMessage} from "../util/utils";
 import {botUser} from "../index";
 import {Environment} from "../common/environment";
 
 export class Ignore extends Command {
-    title = Environment.commandTitles.ignore;
-    description = Environment.commandDescriptions.ignore;
+    override title = Environment.commandTitles.ignore;
+    override description = Environment.commandDescriptions.ignore;
 
-    requirements = Requirements.Build(
+    override requirements = Requirements.Build(
         Requirement.BOT_ADMIN,
         Requirement.CHAT,
         Requirement.CHAT_ADMIN,
@@ -18,7 +18,7 @@ export class Ignore extends Command {
         Requirement.REPLY,
     );
 
-    async execute(msg: Message) {
+    override async execute(msg: Message) {
         if (!msg.reply_to_message || !msg.reply_to_message.from) return;
 
         const id = msg.reply_to_message.from.id;

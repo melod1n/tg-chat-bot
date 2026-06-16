@@ -1,4 +1,4 @@
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import type {
     ResponseInputMessageContentList,
     ResponseOutputMessage,
@@ -293,7 +293,7 @@ export async function buildConversationSnapshot(
 
     if (messageParts.length && textOverride.trim()) {
         const latest = messageParts[0];
-        if (!latest.bot) latest.content = textOverride.trim();
+        if (latest && !latest.bot) latest.content = textOverride.trim();
     }
 
     const turns = messageParts

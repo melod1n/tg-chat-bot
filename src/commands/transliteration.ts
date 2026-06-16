@@ -1,5 +1,5 @@
 import {Command} from "../base/command";
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {logError, oldReplyToMessage, randomValue} from "../util/utils";
 import {Environment} from "../common/environment";
 
@@ -20,7 +20,7 @@ function makeMap(from: string, to: string): Map<string, string> {
         throw new Error(`Layout maps must be same length: ${from.length} vs ${to.length}`);
     }
     const m = new Map<string, string>();
-    for (let i = 0; i < from.length; i++) m.set(from[i], to[i]);
+    for (let i = 0; i < from.length; i++) m.set(from[i]!, to[i]!);
     return m;
 }
 
@@ -76,12 +76,12 @@ export function fixLayoutAuto(
 }
 
 export class Transliteration extends Command {
-    command = ["transliteration", "tr"];
+    override command = ["transliteration", "tr"];
 
-    title = Environment.commandTitles.transliteration;
-    description = Environment.commandDescriptions.transliteration;
+    override title = Environment.commandTitles.transliteration;
+    override description = Environment.commandDescriptions.transliteration;
 
-    async execute(msg: Message): Promise<void> {
+    override async execute(msg: Message): Promise<void> {
         if (!msg.text && !msg.caption) return;
 
         let text: string = "";
@@ -91,7 +91,7 @@ export class Transliteration extends Command {
         } else {
             const split = (<string>(msg.text || msg.caption)).split("/tr ");
             if (split.length > 1) {
-                text = split[1].trim();
+                text = split[1]?.trim() ?? "";
             }
         }
 
