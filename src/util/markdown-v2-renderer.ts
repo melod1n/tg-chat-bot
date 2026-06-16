@@ -58,6 +58,30 @@ export function prepareTelegramPlainMarkdownV2(input: string, fallbackText = "�
     return escaped || escapeMarkdownV2Text(fallbackText);
 }
 
+export function renderPlainTextMarkdownLite(input: string, fallbackText = "…"): string {
+    const normalized = normalizeUnsupportedMarkdown(input);
+
+    try {
+        const blocks = parseMarkdownLite(normalized);
+        const rendered = blocks
+            .map(renderBlockPlainText)
+            .filter(Boolean)
+            .join("\n\n")
+            .trim();
+
+        return rendered || fallbackText;
+    } catch {
+        return normalized.trim() || fallbackText;
+    }
+}
+
+// Backward-compatible aliases.
+export const TELEGRAM_MARKDOWN_V2_PARSE_MODE = "MarkdownV2" as const;
+
+export function formatTelegramMarkdownV2(input: string, fallbackText = "…"): string {
+    return prepareTelegramMarkdownV2(input, {fallbackText});
+}
+
 /**
  * Draft-safe mode for streaming.
  *
@@ -171,7 +195,7 @@ export function parseMarkdownLite(input: string): BlockNode[] {
     let i = 0;
 
     while (i < lines.length) {
-        const line = lines[i];
+        const line = lines[i]!;
 
         if (!line.trim()) {
             i++;
@@ -186,8 +210,8 @@ export function parseMarkdownLite(input: string): BlockNode[] {
 
             i++;
 
-            while (i < lines.length && !/^```\s*$/.test(lines[i])) {
-                body.push(lines[i]);
+            while (i < lines.length && !/^```\s*$/.test(lines[i]!)) {
+                body.push(lines[i]!);
                 i++;
             }
 
@@ -207,8 +231,8 @@ export function parseMarkdownLite(input: string): BlockNode[] {
         if (/^\s*>\s?/.test(line)) {
             const quoteLines: InlineNode[][] = [];
 
-            while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
-                const quoteLine = lines[i].replace(/^\s*>\s?/, "");
+            while (i < lines.length && /^\s*>\s?/.test(lines[i]!)) {
+                const quoteLine = lines[i]!.replace(/^\s*>\s?/, "");
                 quoteLines.push(parseInlineMarkdownLite(quoteLine));
                 i++;
             }
@@ -225,16 +249,16 @@ export function parseMarkdownLite(input: string): BlockNode[] {
 
         while (
             i < lines.length &&
-            lines[i].trim() &&
-            !/^```\s*([^`]*)\s*$/.test(lines[i]) &&
-            !/^\s*>\s?/.test(lines[i])
+            lines[i]!.trim() &&
+            !/^```\s*([^`]*)\s*$/.test(lines[i]!) &&
+            !/^\s*>\s?/.test(lines[i]!)
             ) {
-            paragraphLines.push(lines[i]);
+            paragraphLines.push(lines[i]!);
             i++;
         }
 
         if (paragraphLines.length === 0) {
-            paragraphLines.push(lines[i]);
+            paragraphLines.push(lines[i]!);
             i++;
         }
 
@@ -374,6 +398,39 @@ function renderBlockMarkdownV2(block: BlockNode): string {
             return block.lines
                 .map((line) => ">" + renderInlineMarkdownV2(line))
                 .join("\n");
+    }
+}
+
+function renderBlockPlainText(block: BlockNode): string {
+    switch (block.type) {
+        case "paragraph":
+            return renderInlinePlainText(block.children);
+
+        case "pre":
+            return block.value;
+
+        case "quote":
+            return block.lines.map(renderInlinePlainText).join("\n");
+    }
+}
+
+function renderInlinePlainText(nodes: InlineNode[]): string {
+    return nodes.map(renderInlineNodePlainText).join("");
+}
+
+function renderInlineNodePlainText(node: InlineNode): string {
+    switch (node.type) {
+        case "text":
+            return node.value;
+
+        case "bold":
+            return renderInlinePlainText(node.children);
+
+        case "code":
+            return node.value;
+
+        case "link":
+            return node.text;
     }
 }
 
@@ -656,7 +713,7 @@ function normalizeMarkdownTables(input: string): string {
     let i = 0;
 
     while (i < lines.length) {
-        const current = lines[i];
+        const current = lines[i]!;
         const next = lines[i + 1];
 
         if (next && isMarkdownTableSeparator(next) && current.includes("|")) {
@@ -665,8 +722,8 @@ function normalizeMarkdownTables(input: string): string {
 
             i += 2;
 
-            while (i < lines.length && lines[i].includes("|") && lines[i].trim()) {
-                rows.push(parseTableRow(lines[i]));
+            while (i < lines.length && lines[i]!.includes("|") && lines[i]!.trim()) {
+                rows.push(parseTableRow(lines[i]!));
                 i++;
             }
 

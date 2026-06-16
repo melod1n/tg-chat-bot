@@ -1,7 +1,9 @@
 import {AiProvider} from "../model/ai-provider";
 import {Environment} from "../common/environment";
 import {ifTrue, logError} from "../util/utils";
-import {UserRequestPipeline, type UserRequestPipelineState, type UserRequestPipelineStage} from "./user-request-pipeline";
+import {UserRequestPipeline} from "./user-request-pipeline";
+import type {UserRequestPipelineState, UserRequestPipelineStage} from "./user-request-pipeline";
+import type {PipelineStageName} from "./user-request-pipeline/types";
 import {getProviderAdapter} from "./provider-adapters";
 import type {AiDownloadedFile} from "./telegram-attachments";
 import type {TelegramStreamMessage} from "./telegram-stream-message";
@@ -9,14 +11,8 @@ import type {PreparedUnifiedAiRequest} from "./unified-ai-request-pipeline";
 import type {OpenAIChatMessage} from "./openai-chat-message";
 import type {MistralChatMessage} from "./mistral-chat-message";
 import type {ChatMessage} from "./chat-messages-types";
-import {
-    allToolSchemaNames,
-    providerName,
-    RuntimeConfigSnapshot,
-    snapshotModel,
-    TELEGRAM_LIMIT,
-    UnifiedRunOptions,
-} from "./unified-ai-runner.shared";
+import {allToolSchemaNames, providerName, snapshotModel} from "./unified-ai-runner.shared";
+import type {RuntimeConfigSnapshot, UnifiedRunOptions} from "./unified-ai-runner.shared";
 import {runToolRankStage} from "./tool-rank-stage";
 import {runOpenAi} from "./unified-ai-runner.openai";
 import {runOllama} from "./unified-ai-runner.ollama";
@@ -36,7 +32,8 @@ import {persistFinalTextArtifactAttachment} from "./final-response-artifact-stor
 import {aiLog, aiLogDuration} from "../logging/ai-logger";
 import {recordPipelineFallback, recordTtsRun} from "../common/ai-observability.js";
 import {createOpenAiClient, resolveAiRuntimeTarget} from "./ai-runtime-target";
-import {resolveAiVoiceSpeedModeForUser, voiceSpeedModeToOpenAiSpeed} from "../common/user-ai-settings";
+import {resolveAiChatOnlyModeForUser} from "../common/user-ai-settings";
+import {TELEGRAM_RICH_TEXT_LIMIT} from "../common/telegram-message-limits.js";
 
 function nowIso(): string {
     return new Date().toISOString();
@@ -57,6 +54,9 @@ function createResponsePipelineState(options: UnifiedRunOptions): UserRequestPip
             contextSize: options.contextSize,
             voiceMode: options.voiceMode ?? "execute",
             imageOutputMode: "photo",
+            chatOnlyMode: false,
+            ignoreVoiceMessages: false,
+            ignoreVideoMessages: false,
         },
         inputAttachments: [],
         outputAttachments: [],
@@ -160,8 +160,7 @@ async function synthesizeResponseIfRequested(params: {
         }
 
         await sendSpeechChatAction(options.msg, "record_voice").catch(logError);
-        const speedMode = await resolveAiVoiceSpeedModeForUser(options.msg.from.id);
-        const speed = voiceSpeedModeToOpenAiSpeed(speedMode);
+        const speed = 1;
         const synthesisStartedAt = Date.now();
         const speech = await synthesizeSpeech({provider: AiProvider.OPENAI, text, speed});
         aiLog("info", "text_to_speech.synthesized", {
@@ -273,6 +272,7 @@ export async function runUnifiedAiResponsePipeline(params: {
     controller: AbortController;
 }): Promise<void> {
     const {options, config, downloads, prepared, streamMessage, controller} = params;
+    const chatOnlyMode = await resolveAiChatOnlyModeForUser(options.msg.from?.id);
     const state = createResponsePipelineState(options);
     const fallbackNotifier = new PipelineFallbackNotifier(options.msg, options.responseLanguage);
     const adapter = getProviderAdapter(options.provider);
@@ -414,14 +414,14 @@ export async function runUnifiedAiResponsePipeline(params: {
             name: "output_size_gate",
             async run() {
                 const originalChars = streamMessage.getText().length;
-                if (originalChars > TELEGRAM_LIMIT) {
-                    streamMessage.replaceText(streamMessage.getText().slice(0, TELEGRAM_LIMIT - 3) + "...");
+                if (originalChars > TELEGRAM_RICH_TEXT_LIMIT) {
+                    streamMessage.replaceText(streamMessage.getText().slice(0, TELEGRAM_RICH_TEXT_LIMIT - 3) + "...");
                 }
 
                 return {
                     stage: "output_size_gate",
-                    status: originalChars > TELEGRAM_LIMIT ? "fallback" : "succeeded",
-                    fallbackAction: originalChars > TELEGRAM_LIMIT ? "notify_user" : undefined,
+                    status: originalChars > TELEGRAM_RICH_TEXT_LIMIT ? "fallback" : "succeeded",
+                    fallbackAction: originalChars > TELEGRAM_RICH_TEXT_LIMIT ? "notify_user" : undefined,
                 };
             },
         },
@@ -499,20 +499,20 @@ export async function runUnifiedAiResponsePipeline(params: {
         },
     ];
 
+    const stageNames: PipelineStageName[] = [
+        "audit_start",
+        "model_call",
+        ...(chatOnlyMode ? [] : ["tool_rank", "filter_tools", "tool_loop"] as PipelineStageName[]),
+        "output_size_gate",
+        "text_to_speech",
+        "send_response",
+        "persist_output_artifacts",
+        "audit_finish",
+    ] as const;
+
     const responsePipeline = new UserRequestPipeline({
         stages,
-        stageNames: [
-            "audit_start",
-            "tool_rank",
-            "filter_tools",
-            "model_call",
-            "tool_loop",
-            "output_size_gate",
-            "text_to_speech",
-            "send_response",
-            "persist_output_artifacts",
-            "audit_finish",
-        ],
+        stageNames,
         onFallback: async decision => {
             recordPipelineFallback(decision.action);
             if (decision.action === "use_alternate_target") {

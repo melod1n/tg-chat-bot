@@ -1,4 +1,5 @@
-import {PIPELINE_ATTACHMENT_LIMIT_BYTES, type PersistentAttachment} from "./types.js";
+import {PIPELINE_ATTACHMENT_LIMIT_BYTES} from "./types.js";
+import type {PersistentAttachment} from "./types.js";
 
 export type AttachmentSizeGateResult =
     | {

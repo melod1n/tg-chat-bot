@@ -1,12 +1,12 @@
 import fs from "node:fs";
-import {StoredMessage} from "../model/stored-message";
-import {Message} from "typescript-telegram-bot-api";
+import type {StoredMessage} from "../model/stored-message";
+import type {Message} from "typescript-telegram-bot-api";
 import {extractTextMessage, getPhotoMaxSize, isStoredMessage} from "../util/utils";
 import {messageDao} from "../index";
 import {KeyedAsyncLock} from "../util/async-lock";
 import {setLruMapValue} from "../util/lru-map";
 import {createStoredImageAttachment} from "./stored-attachment-utils";
-import {StoredAttachment} from "../model/stored-attachment";
+import type {StoredAttachment} from "../model/stored-attachment";
 
 const MESSAGE_CACHE_MAX_ENTRIES = 10_000;
 
@@ -81,11 +81,24 @@ export class MessageStore {
     static async get(chatId: number, messageId: number | undefined): Promise<StoredMessage | null> {
         if (!messageId) return null;
 
-        const message = await messageDao.getById({chatId: chatId, id: messageId});
-        if (!message) return null;
+        const key = this.key(chatId, messageId);
+        return this.locks.runExclusive(key, async () => {
+            const message = await messageDao.getById({chatId: chatId, id: messageId});
+            if (!message) return null;
 
-        setLruMapValue(this.map, this.key(message.chatId, messageId), message, MESSAGE_CACHE_MAX_ENTRIES);
-        return message;
+            setLruMapValue(this.map, this.key(message.chatId, messageId), message, MESSAGE_CACHE_MAX_ENTRIES);
+            return message;
+        });
+    }
+
+    static async delete(chatId: number, messageId: number): Promise<void> {
+        const key = this.key(chatId, messageId);
+        await this.locks.runExclusive(key, async () => {
+            // Same-key locking serializes put/get/delete, so a deleted row cannot be
+            // repopulated into the cache or resurrected by a concurrent write.
+            this.map.delete(key);
+            await messageDao.deleteById({chatId, id: messageId});
+        });
     }
 
     static clear() {

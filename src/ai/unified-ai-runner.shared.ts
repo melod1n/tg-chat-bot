@@ -1,40 +1,45 @@
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import * as fs from "node:fs";
 import path from "node:path";
 import {createHash} from "node:crypto";
 import type {BoundaryValue} from "../common/boundary-types";
 import {AiProvider} from "../model/ai-provider.js";
-import {ToolRankerFallbackPolicy} from "../common/policies.js";
+import type {ToolRankerFallbackPolicy} from "../common/policies.js";
 import {Environment} from "../common/environment.js";
 import {delay, logError, replyToMessage} from "../util/utils.js";
 import {MessageStore} from "../common/message-store.js";
 import type {OpenAiResponseTool} from "./tool-mappers.js";
-import {AiProviderName, getOpenAICodeInterpreterTool, getOpenAIResponsesTools} from "./tool-mappers.js";
-import {TelegramArtifactFile, TelegramStreamMessage} from "./telegram-stream-message.js";
-import {AiDownloadedFile} from "./telegram-attachments.js";
+import {getOpenAICodeInterpreterTool, getOpenAIResponsesTools} from "./tool-mappers.js";
+import type {AiProviderName} from "./tool-mappers.js";
+import type {TelegramArtifactFile, TelegramStreamMessage} from "./telegram-stream-message.js";
+import type {AiDownloadedFile} from "./telegram-attachments.js";
 import {getRuntimeCapabilities} from "./provider-model-runtime.js";
-import {StoredAttachment} from "../model/stored-attachment.js";
-import {AiChatMessage, ChatMessage} from "./chat-messages-types.js";
-import {ListResponse, Ollama} from "ollama";
-import {executeToolCall, ToolRuntimeContext} from "./tools/runtime.js";
-import {MessageImagePart, MessagePart} from "../common/message-part.js";
+import type {StoredAttachment} from "../model/stored-attachment.js";
+import type {AiChatMessage, ChatMessage} from "./chat-messages-types.js";
+import type {ListResponse, Ollama} from "ollama";
+import {executeToolCall} from "./tools/runtime.js";
+import type {ToolRuntimeContext} from "./tools/runtime.js";
+import type {MessageImagePart, MessagePart} from "../common/message-part.js";
 import {KeyedAsyncLock} from "../util/async-lock.js";
-import {type AiRequestQueueTarget} from "./provider-request-queue.js";
+import type {AiRequestQueueTarget} from "./provider-request-queue.js";
 import {PYTHON_INTERPRETER_TOOL_NAME, pythonInterpreterToolPrompt} from "./tools/python-interpretator.js";
-import {getResponseLanguageInstruction, UserAiResponseLanguage, UserAiVoiceMode} from "../common/user-ai-settings.js";
+import {getResponseLanguageInstruction} from "../common/user-ai-settings.js";
+import type {UserAiResponseLanguage, UserAiVoiceMode} from "../common/user-ai-settings.js";
 import {
     isTranscribableAudioDownload,
     resolveSpeechToTextProviderForUser,
     transcribeSpeechDownloads
 } from "./speech-to-text.js";
 import type {ChatCompletionMessageParam} from "openai/resources/chat/completions";
-import {MistralChatMessage} from "./mistral-chat-message.js";
-import {AiRuntimeTarget, createMistralClient, resolveAiRuntimeTarget} from "./ai-runtime-target.js";
+import type {MistralChatMessage} from "./mistral-chat-message.js";
+import {createMistralClient, resolveAiRuntimeTarget} from "./ai-runtime-target.js";
+import type {AiRuntimeTarget} from "./ai-runtime-target.js";
 import {aiLog, aiLogDuration, aiLogProviderTarget, aiLogToolCall} from "../logging/ai-logger.js";
 import {buildConversationSnapshot, serializeConversationSnapshot} from "./conversation-pipeline.js";
 import type {ResponseInputMessageContentList} from "openai/resources/responses/responses";
 import {persistToolResultArtifactAttachment} from "./tool-result-artifact-store.js";
 import {filterUserVisibleStoredAttachments} from "../common/attachment-visibility.js";
+import {getTelegramTextLimit} from "../common/telegram-message-limits.js";
 
 export type {Message} from "typescript-telegram-bot-api";
 export type {AiRuntimeTarget} from "./ai-runtime-target";
@@ -61,7 +66,7 @@ export type {
     ChatCompletionCreateParamsStreaming,
     ChatCompletionMessageParam,
 } from "openai/resources/chat/completions";
-export const TELEGRAM_LIMIT = 4096;
+export const TELEGRAM_LIMIT = getTelegramTextLimit(false);
 export const MAX_TOOL_ROUNDS = 40;
 export const MAX_IDENTICAL_TOOL_CALLS = 1;
 export const OPENAI_IMAGE_PARTIALS = 3;

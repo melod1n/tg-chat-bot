@@ -61,6 +61,9 @@ export type PipelineUserSettings = {
     contextSize?: number;
     voiceMode: UserAiVoiceMode;
     imageOutputMode: UserAiImageOutputMode;
+    chatOnlyMode?: boolean;
+    ignoreVoiceMessages?: boolean;
+    ignoreVideoMessages?: boolean;
 };
 
 export type PipelineRuntimeTarget = {

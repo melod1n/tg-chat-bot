@@ -1,5 +1,6 @@
 import {DEFAULT_PIPELINE_FALLBACK_POLICIES, USER_REQUEST_PIPELINE_STAGES} from "./blueprint.js";
-import {decidePipelineFallback, type PipelineFallbackDecision} from "./fallback-executor.js";
+import {decidePipelineFallback} from "./fallback-executor.js";
+import type {PipelineFallbackDecision} from "./fallback-executor.js";
 import {raisePipelineRequestFailure} from "./fallback-failure.js";
 import type {
     PipelineAuditEvent,
@@ -97,6 +98,7 @@ export class UserRequestPipeline {
                         : undefined,
                 }));
             } catch (error) {
+                if (signal.aborted) throw error;
                 const decision = decidePipelineFallback({
                     stage: stageName,
                     reason: "failed",

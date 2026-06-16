@@ -1,6 +1,6 @@
 import path from "node:path";
 import {Environment} from "./environment";
-import {StoredAttachment} from "../model/stored-attachment";
+import type {StoredAttachment} from "../model/stored-attachment";
 export {filterUserVisibleStoredAttachments} from "./attachment-visibility";
 
 export function photoCachePathForUniqueId(uniqueId: string): string {

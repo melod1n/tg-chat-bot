@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import {Environment} from "../common/environment.js";
 import {logError} from "../util/utils.js";
-import {Answers} from "../model/answers.js";
+import type {Answers} from "../model/answers.js";
 import path from "node:path";
 import {KeyedAsyncLock} from "../util/async-lock.js";
 

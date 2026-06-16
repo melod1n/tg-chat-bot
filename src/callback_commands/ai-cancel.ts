@@ -1,28 +1,26 @@
 import {CallbackCommand} from "../base/callback-command";
-import {CallbackQuery, InlineKeyboardMarkup, Message} from "typescript-telegram-bot-api";
+import type {CallbackQuery, InlineKeyboardMarkup, Message} from "typescript-telegram-bot-api";
 import {abortAiRequest, getAiCancelRequest} from "../ai/cancel-registry";
 import {Requirements} from "../base/requirements";
 import {Requirement} from "../base/requirement";
 import {Environment} from "../common/environment";
 import {AiProvider} from "../model/ai-provider";
 import {MessageStore} from "../common/message-store";
-import {bot} from "../index";
+import {bot, botUser} from "../index";
 import {buildCancelledGenerationText, logError} from "../util/utils";
 import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
 import {formatTelegramMarkdownV2, TELEGRAM_MARKDOWN_V2_PARSE_MODE} from "../util/markdown-v2-renderer";
 import {buildAiRegenerateCallbackData} from "../ai/regenerate-callback";
 import {isAiProviderConfigured, resolveEffectiveAiProviderForUser} from "../common/user-ai-settings";
-
-const TELEGRAM_TEXT_LIMIT = 4096;
-const TELEGRAM_CAPTION_LIMIT = 1024;
+import {TELEGRAM_CAPTION_LIMIT, getTelegramTextLimit} from "../common/telegram-message-limits.js";
 
 export class AiCancel extends CallbackCommand {
-    data = "/cancel_ai";
-    text = Environment.aiCancelCallbackText;
+    override data = "/cancel_ai";
+    override text = Environment.aiCancelCallbackText;
 
-    requirements = Requirements.Build(Requirement.SAME_USER);
+    override requirements = Requirements.Build(Requirement.SAME_USER);
 
-    async execute(query: CallbackQuery): Promise<void> {
+    override async execute(query: CallbackQuery): Promise<void> {
         if (!query.message || !query.data) return;
 
         const parsed = this.parseCallbackData(query.data);
@@ -67,7 +65,7 @@ export class AiCancel extends CallbackCommand {
             : await resolveEffectiveAiProviderForUser(sourceFromId ?? query.from.id);
         const providerName = (providerFromCallback ?? regenerateProvider).toLowerCase();
         const isCaption = this.isCaptionMessage(message);
-        const limit = isCaption ? TELEGRAM_CAPTION_LIMIT : TELEGRAM_TEXT_LIMIT;
+        const limit = isCaption ? TELEGRAM_CAPTION_LIMIT : getTelegramTextLimit(botUser?.is_premium ?? false);
         const baseText = stored?.text ?? message.text ?? message.caption ?? "";
         const cancelledText = buildCancelledGenerationText(baseText, providerName, limit);
         const replyMarkup = this.regenerateKeyboard(regenerateProvider);

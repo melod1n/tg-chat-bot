@@ -1,14 +1,14 @@
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {Command} from "../base/command";
 import {isTranscribableAudioDownload, resolveSpeechToTextProviderForUser, transcribeSpeechDownloads} from "../ai/speech-to-text";
 import {attachmentsToDownloadedFiles, cacheMessageAttachments} from "../ai/telegram-attachments";
 import {MessageStore} from "../common/message-store";
-import {StoredAttachment} from "../model/stored-attachment";
+import type {StoredAttachment} from "../model/stored-attachment";
 import {logError, replyToMessage} from "../util/utils";
 import {Environment} from "../common/environment";
 import {parseProviderToken} from "../ai/provider-aliases";
-
-const TELEGRAM_LIMIT = 4096;
+import {botUser} from "../index";
+import {getTelegramTextLimit} from "../common/telegram-message-limits.js";
 
 async function collectStoredAttachments(msg: Message | undefined): Promise<StoredAttachment[]> {
     if (!msg) return [];
@@ -37,13 +37,13 @@ async function collectAudioDownloads(msg: Message) {
 }
 
 export class SpeechToText extends Command {
-    command = ["stt", "transcribe"];
-    argsMode = "optional" as const;
+    override command = ["stt", "transcribe"];
+    override argsMode = "optional" as const;
 
-    title = Environment.commandTitles.speechToText;
-    description = Environment.commandDescriptions.speechToText;
+    override title = Environment.commandTitles.speechToText;
+    override description = Environment.commandDescriptions.speechToText;
 
-    async execute(msg: Message, match?: RegExpExecArray | null): Promise<void> {
+    override async execute(msg: Message, match?: RegExpExecArray | null): Promise<void> {
         if (!msg.from) return;
 
         const args = match?.[3]?.trim() ?? "";
@@ -64,10 +64,11 @@ export class SpeechToText extends Command {
             });
             const transcript = await transcribeSpeechDownloads(resolved.provider, downloads);
             const text = transcript.trim() || Environment.speechToTextEmptyResultText;
+            const limit = getTelegramTextLimit(botUser?.is_premium ?? false);
 
             await replyToMessage({
                 message: msg,
-                text: text.length > TELEGRAM_LIMIT ? text.slice(0, TELEGRAM_LIMIT - 3) + "..." : text,
+                text: text.length > limit ? text.slice(0, limit - 3) + "..." : text,
             }).catch(logError);
         } catch (e) {
             logError(e instanceof Error ? e : String(e));

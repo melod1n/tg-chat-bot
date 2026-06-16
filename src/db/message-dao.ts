@@ -1,9 +1,9 @@
 import {DatabaseManager} from "./database-manager";
-import {StoredMessage} from "../model/stored-message";
+import type {StoredMessage} from "../model/stored-message";
 import {Dao} from "../base/dao";
 import {appLogger} from "../logging/logger";
-import {StoredAttachment} from "../model/stored-attachment";
-import {MessageDbRow} from "./db-types";
+import type {StoredAttachment} from "../model/stored-attachment";
+import type {MessageDbRow} from "./db-types";
 import type {PipelineAuditEvent} from "../ai/user-request-pipeline";
 
 export class MessageDao extends Dao<StoredMessage, {chatId: number; id: number}, {chatId: number; ids: number[]}, MessageDbRow[]> {
@@ -34,7 +34,7 @@ export class MessageDao extends Dao<StoredMessage, {chatId: number; id: number},
         this.logger.trace("get_by_id", {dao: "messages", chatId: params.chatId, id: params.id, duration: `${diff}ms`, size: hydrated.length});
 
         if (!hydrated.length) return null;
-        return this.mapFrom(hydrated)[0];
+        return this.mapFrom(hydrated)[0] ?? null;
     }
 
     override async getByIds(params: { chatId: number, ids: number[] }): Promise<StoredMessage[]> {
@@ -60,6 +60,16 @@ export class MessageDao extends Dao<StoredMessage, {chatId: number; id: number},
         const diff = now - then;
         this.logger.debug("insert", {dao: "messages", duration: `${diff}ms`, size: values.length});
         return true;
+    }
+
+    async deleteById(params: { chatId: number, id: number }): Promise<void> {
+        const then = Date.now();
+
+        await DatabaseManager.deleteMessageById(params.chatId, params.id);
+
+        const now = Date.now();
+        const diff = now - then;
+        this.logger.debug("delete_by_id", {dao: "messages", chatId: params.chatId, id: params.id, duration: `${diff}ms`});
     }
 
     mapStoredTo(messages: StoredMessage[]): MessageDbRow[] {

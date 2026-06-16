@@ -1,4 +1,4 @@
-import {AiProvider} from "../../model/ai-provider.js";
+import type {AiProvider} from "../../model/ai-provider.js";
 import type {RuntimeConfigSnapshot} from "../unified-ai-runner.shared.js";
 import {aiLogProviderTarget} from "../../logging/ai-logger.js";
 import {buildRankerTarget} from "../tool-ranker-pipeline.js";

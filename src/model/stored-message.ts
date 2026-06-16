@@ -1,4 +1,4 @@
-import {StoredAttachment} from "./stored-attachment";
+import type {StoredAttachment} from "./stored-attachment";
 import type {PipelineAuditEvent} from "../ai/user-request-pipeline";
 
 export type StoredMessage = {

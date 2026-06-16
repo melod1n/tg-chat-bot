@@ -2,8 +2,10 @@ import axios from "axios";
 import sharp from "sharp";
 import emojiRegex from "emoji-regex";
 
-import {createCanvas, GlobalFonts, Image, type Image as CanvasImage, loadImage, SKRSContext2D} from "@napi-rs/canvas";
-import {Message, MessageEntity, PhotoSize} from "typescript-telegram-bot-api";
+import {createCanvas, GlobalFonts, loadImage} from "@napi-rs/canvas";
+import type {Image, Image as CanvasImage} from "@napi-rs/canvas";
+import type {SKRSContext2D} from "@napi-rs/canvas";
+import type {Message, MessageEntity, PhotoSize} from "typescript-telegram-bot-api";
 import {Command} from "../base/command";
 import {bot, botUser} from "../index";
 import {
@@ -43,15 +45,15 @@ try {
 }
 
 export class Quote extends Command {
-    command = ["cit", "citation", "q", "quote"];
-    argsMode = "none" as const;
+    override command = ["cit", "citation", "q", "quote"];
+    override argsMode = "none" as const;
 
-    title = Environment.commandTitles.quote;
-    description = Environment.commandDescriptions.quote;
+    override title = Environment.commandTitles.quote;
+    override description = Environment.commandDescriptions.quote;
 
-    requirements = Requirements.Build(Requirement.REPLY);
+    override requirements = Requirements.Build(Requirement.REPLY);
 
-    async execute(msg: Message): Promise<void> {
+    override async execute(msg: Message): Promise<void> {
         const chatId = msg.chat.id;
         const reply = msg.reply_to_message;
         if (!reply) return;
@@ -157,6 +159,7 @@ async function loadCustomEmoji(customEmojiId: string): Promise<CanvasImage | nul
         }
 
         const sticker = stickerSet[0];
+        if (!sticker) return null;
 
         if (sticker.is_animated || sticker.is_video) {
             logger.warn("custom_emoji.unsupported", {customEmojiId});
@@ -453,7 +456,8 @@ function addEllipsisToFit(ctx: SKRSContext2D, segments: Segment[], maxW: number,
 
     while (out.length && widthOf(out) + ellW > maxW) {
         const last = out[out.length - 1];
-        if (last.type === "emoji" || last.type === "custom_emoji") {
+        if (!last) break;
+        if (last.type !== "text") {
             out.pop();
             continue;
         }
@@ -568,6 +572,7 @@ function fitQuoteToBox(ctx: SKRSContext2D, segments: Segment[], boxW: number, bo
 
         const endW = ctx.measureText(endSuffix).width;
         const last = lines[lines.length - 1];
+        if (!last) continue;
 
         if (totalH <= boxH && last.width + endW <= boxW) {
             last.segments = [...last.segments, {type: "text", v: endSuffix, style: {}}];
@@ -590,6 +595,7 @@ function fitQuoteToBox(ctx: SKRSContext2D, segments: Segment[], boxW: number, bo
     if (lines.length > maxLinesByHeight) {
         lines = lines.slice(0, maxLinesByHeight);
         const last = lines[lines.length - 1];
+        if (!last) return {fontSize: fontSize, lineH, lines, truncated: true};
 
         if (last.width + endW > boxW) {
             last.segments = addEllipsisToFit(ctx, last.segments, boxW - endW, fontSize);
@@ -608,6 +614,7 @@ function fitQuoteToBox(ctx: SKRSContext2D, segments: Segment[], boxW: number, bo
 
     if (lines.length) {
         const last = lines[lines.length - 1];
+        if (!last) return {fontSize: fontSize, lineH, lines, truncated: true};
         last.segments = [...last.segments, {type: "text", v: endSuffix, style: {}}];
         last.width += endW;
     }

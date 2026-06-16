@@ -9,12 +9,10 @@ import {
     DEFAULT_AI_RESPONSE_LANGUAGE,
     DEFAULT_AI_VOICE_MODE,
 } from "../../common/user-ai-settings";
-import {
-    cacheMessageAttachmentsWithRejections,
-    collectTelegramAttachmentDescriptors,
-    type RejectedTelegramAttachment,
-} from "../telegram-attachments";
-import {PIPELINE_ATTACHMENT_LIMIT_BYTES, type PersistentAttachment, type UserRequestPipelineState} from "./types";
+import {cacheMessageAttachmentsWithRejections, collectTelegramAttachmentDescriptors} from "../telegram-attachments";
+import type {RejectedTelegramAttachment} from "../telegram-attachments";
+import {PIPELINE_ATTACHMENT_LIMIT_BYTES} from "./types";
+import type {PersistentAttachment, UserRequestPipelineState} from "./types";
 import {UserRequestPipeline} from "./pipeline";
 import type {UserRequestPipelineStage} from "./types";
 
