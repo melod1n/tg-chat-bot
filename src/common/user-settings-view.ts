@@ -1,26 +1,11 @@
-import {InlineKeyboardMarkup} from "typescript-telegram-bot-api";
+import type {InlineKeyboardMarkup} from "typescript-telegram-bot-api";
 import {Environment} from "./environment";
-import {
-    DEFAULT_AI_PROVIDER_CHOICE,
-    EffectiveUserAiSettings,
-    getContextSizeLabel,
-    getInterfaceLanguageLabel,
-    getProviderChoiceLabel,
-    getResponseLanguageLabel,
-    getImageOutputModeLabel,
-    getVoiceModeLabel,
-    getUserLanguageChoices,
-    UserAiContextSizeChoice,
-    UserAiImageOutputMode,
-    UserAiProviderChoice,
-    UserAiResponseLanguage,
-    UserAiVoiceMode,
-    UserInterfaceLanguage,
-} from "./user-ai-settings";
+import {DEFAULT_AI_PROVIDER_CHOICE, getContextSizeLabel, getInterfaceLanguageLabel, getMediaBehaviorLabel, getProviderChoiceLabel, getResponseLanguageLabel, getImageOutputModeLabel, getVoiceModeLabel, getUserAiMediaBehaviorChoices, getUserLanguageChoices} from "./user-ai-settings";
+import type {EffectiveUserAiSettings, UserAiContextSizeChoice, UserAiImageOutputMode, UserAiMediaBehavior, UserAiProviderChoice, UserAiResponseLanguage, UserAiVoiceMode, UserInterfaceLanguage} from "./user-ai-settings";
 
 export const USER_SETTINGS_CALLBACK_PREFIX = "/settings";
 
-export type UserSettingsScreen = "main" | "provider" | "interfaceLanguage" | "responseLanguage" | "contextSize" | "voiceMode" | "imageOutput";
+export type UserSettingsScreen = "main" | "provider" | "interfaceLanguage" | "responseLanguage" | "contextSize" | "voiceSettings" | "voiceMode" | "voiceMedia" | "videoMedia" | "ignoreVoice" | "ignoreVideo" | "imageOutput" | "chatOnly" | "close";
 
 function tierLabel(tier: EffectiveUserAiSettings["tier"]): string {
     const labels: Record<EffectiveUserAiSettings["tier"], string> = {
@@ -48,6 +33,58 @@ function currentProviderText(settings: EffectiveUserAiSettings): string {
     return `${getProviderChoiceLabel(DEFAULT_AI_PROVIDER_CHOICE)} (${getProviderChoiceLabel(Environment.DEFAULT_AI_PROVIDER)})`;
 }
 
+function boolValueText(value: boolean): string {
+    return value ? "On" : "Off";
+}
+
+function normalizeUserSettingsScreen(screenValue: string | undefined): UserSettingsScreen | null {
+    if (!screenValue) return "main";
+
+    switch (screenValue) {
+        case "language":
+            return "responseLanguage";
+        case "voice":
+            return "voiceSettings";
+        case "main":
+        case "provider":
+        case "interfaceLanguage":
+        case "responseLanguage":
+        case "contextSize":
+        case "voiceSettings":
+        case "voiceMode":
+        case "voiceMedia":
+        case "videoMedia":
+        case "ignoreVoice":
+        case "ignoreVideo":
+        case "imageOutput":
+        case "chatOnly":
+        case "close":
+            return screenValue;
+        default:
+            return null;
+    }
+}
+
+function mediaBehaviorText(value: UserAiMediaBehavior | undefined): string {
+    return value ? getMediaBehaviorLabel(value) : "";
+}
+
+function renderMediaBehaviorKeyboard(
+    settings: EffectiveUserAiSettings,
+    screen: "voiceMedia" | "videoMedia",
+    value: UserAiMediaBehavior | undefined,
+): InlineKeyboardMarkup {
+    return {
+        inline_keyboard: [
+            ...getUserAiMediaBehaviorChoices().map(choice => [{
+                text: selectedText(value === choice, getMediaBehaviorLabel(choice)),
+                callback_data: callbackData(settings, screen, choice),
+            }]),
+            [{text: Environment.userSettingsBackButtonText, callback_data: callbackData(settings, "voiceSettings")}],
+        ],
+    };
+}
+
 export function formatUserSettingsText(settings: EffectiveUserAiSettings, screen: UserSettingsScreen = "main"): string {
     const title = Environment.getUserSettingsTitle(screen);
 
@@ -60,7 +97,9 @@ export function formatUserSettingsText(settings: EffectiveUserAiSettings, screen
         Environment.getUserSettingsFieldText(Environment.userSettingsResponseLanguageLabel, getResponseLanguageLabel(settings.responseLanguage)),
         Environment.getUserSettingsFieldText(Environment.userSettingsContextSizeLabel, getContextSizeLabel(settings.contextSizeChoice)),
         Environment.getUserSettingsFieldText(Environment.userSettingsVoiceModeLabel, getVoiceModeLabel(settings.voiceMode)),
+        Environment.getUserSettingsFieldText(Environment.userSettingsVoiceCategoryLabel, "Open"),
         Environment.getUserSettingsFieldText(Environment.userSettingsImageOutputLabel, getImageOutputModeLabel(settings.imageOutputMode)),
+        Environment.getUserSettingsFieldText("Agentic mode", boolValueText(!settings.chatOnlyMode)),
     ].join("\n");
 }
 
@@ -119,6 +158,17 @@ export function buildUserSettingsKeyboard(settings: EffectiveUserAiSettings, scr
         };
     }
 
+    if (screen === "voiceSettings") {
+        return {
+            inline_keyboard: [
+                [{text: Environment.getUserSettingsFieldText(Environment.userSettingsVoiceModeButtonPrefix, getVoiceModeLabel(settings.voiceMode)), callback_data: callbackData(settings, "voiceMode")}],
+                [{text: Environment.getUserSettingsFieldText("Voice messages", mediaBehaviorText(settings.voiceLikeMediaBehavior)), callback_data: callbackData(settings, "voiceMedia")}],
+                [{text: Environment.getUserSettingsFieldText("Video messages", mediaBehaviorText(settings.videoMediaBehavior)), callback_data: callbackData(settings, "videoMedia")}],
+                [{text: Environment.userSettingsBackButtonText, callback_data: callbackData(settings, "main")}],
+            ],
+        };
+    }
+
     if (screen === "voiceMode") {
         return {
             inline_keyboard: [
@@ -126,7 +176,7 @@ export function buildUserSettingsKeyboard(settings: EffectiveUserAiSettings, scr
                     text: selectedText(settings.voiceMode === mode, getVoiceModeLabel(mode)),
                     callback_data: callbackData(settings, "voiceMode", mode),
                 }]),
-                [{text: Environment.userSettingsBackButtonText, callback_data: callbackData(settings, "main")}],
+                [{text: Environment.userSettingsBackButtonText, callback_data: callbackData(settings, "voiceSettings")}],
             ],
         };
     }
@@ -141,6 +191,24 @@ export function buildUserSettingsKeyboard(settings: EffectiveUserAiSettings, scr
                 [{text: Environment.userSettingsBackButtonText, callback_data: callbackData(settings, "main")}],
             ],
         };
+    }
+
+    if (screen === "chatOnly") {
+        return {
+            inline_keyboard: [
+                [{text: selectedText(!settings.chatOnlyMode, boolChoiceText(true)), callback_data: callbackData(settings, "chatOnly", "0")}],
+                [{text: selectedText(settings.chatOnlyMode, boolChoiceText(false)), callback_data: callbackData(settings, "chatOnly", "1")}],
+                [{text: Environment.userSettingsBackButtonText, callback_data: callbackData(settings, "main")}],
+            ],
+        };
+    }
+
+    if (screen === "voiceMedia" || screen === "ignoreVoice") {
+        return renderMediaBehaviorKeyboard(settings, "voiceMedia", settings.voiceLikeMediaBehavior);
+    }
+
+    if (screen === "videoMedia" || screen === "ignoreVideo") {
+        return renderMediaBehaviorKeyboard(settings, "videoMedia", settings.videoMediaBehavior);
     }
 
     return {
@@ -166,8 +234,20 @@ export function buildUserSettingsKeyboard(settings: EffectiveUserAiSettings, scr
                 callback_data: callbackData(settings, "voiceMode")
             }],
             [{
+                text: Environment.getUserSettingsFieldText(Environment.userSettingsVoiceCategoryLabel, Environment.userSettingsVoiceSettingsLabel),
+                callback_data: callbackData(settings, "voiceSettings")
+            }],
+            [{
                 text: Environment.getUserSettingsFieldText(Environment.userSettingsImageOutputButtonPrefix, getImageOutputModeLabel(settings.imageOutputMode)),
                 callback_data: callbackData(settings, "imageOutput")
+            }],
+            [{
+                text: Environment.getUserSettingsFieldText("Agentic mode", boolValueText(!settings.chatOnlyMode)),
+                callback_data: callbackData(settings, "chatOnly")
+            }],
+            [{
+                text: Environment.userSettingsCloseButtonText,
+                callback_data: callbackData(settings, "close")
             }],
         ],
     };
@@ -182,26 +262,23 @@ export function parseUserSettingsCallbackData(data: string | undefined): {
     contextSizeChoice?: UserAiContextSizeChoice | string;
     voiceMode?: UserAiVoiceMode;
     imageOutputMode?: UserAiImageOutputMode;
+    chatOnly?: string;
+    ignoreVoice?: string;
+    ignoreVideo?: string;
+    voiceMediaBehavior?: UserAiMediaBehavior;
+    videoMediaBehavior?: UserAiMediaBehavior;
 } | null {
     if (!data?.startsWith(USER_SETTINGS_CALLBACK_PREFIX)) return null;
 
     const [, userIdValue, screenValue, value] = data.split(" ");
     const userId = Number(userIdValue);
-    const screen = (screenValue === "language" ? "responseLanguage" : screenValue || "main") as UserSettingsScreen;
+    const screen = normalizeUserSettingsScreen(screenValue);
 
     if (!Number.isSafeInteger(userId)) {
         return null;
     }
 
-    if (
-        screen !== "main"
-        && screen !== "provider"
-        && screen !== "interfaceLanguage"
-        && screen !== "responseLanguage"
-        && screen !== "contextSize"
-        && screen !== "voiceMode"
-        && screen !== "imageOutput"
-    ) {
+    if (!screen) {
         return null;
     }
 
@@ -214,5 +291,14 @@ export function parseUserSettingsCallbackData(data: string | undefined): {
         contextSizeChoice: screen === "contextSize" ? value as UserAiContextSizeChoice | string | undefined : undefined,
         voiceMode: screen === "voiceMode" ? value as UserAiVoiceMode | undefined : undefined,
         imageOutputMode: screen === "imageOutput" ? value as UserAiImageOutputMode | undefined : undefined,
+        chatOnly: screen === "chatOnly" ? value : undefined,
+        ignoreVoice: screen === "ignoreVoice" ? value : undefined,
+        ignoreVideo: screen === "ignoreVideo" ? value : undefined,
+        voiceMediaBehavior: screen === "voiceMedia" ? value as UserAiMediaBehavior | undefined : undefined,
+        videoMediaBehavior: screen === "videoMedia" ? value as UserAiMediaBehavior | undefined : undefined,
     };
+}
+
+function boolChoiceText(value: boolean): string {
+    return value ? "On" : "Off";
 }

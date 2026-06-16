@@ -6,13 +6,14 @@ import {z} from "zod";
 import {appLogger} from "../logging/logger.js";
 import type {BoundaryValue, ErrorLike} from "./boundary-types";
 
-import {Answers} from "../model/answers.js";
+import type {Answers} from "../model/answers.js";
 import {AiProvider} from "../model/ai-provider.js";
 import {ImageHandleFallbackPolicy, ImageHandlePolicy, RateLimitFallbackPolicy} from "./policies.js";
 import {ToolRankerFallbackPolicy} from "./policies.js";
 import type {ToolCallData} from "../ai/unified-ai-runner.js";
 import {PYTHON_INTERPRETER_TOOL_NAME} from "../ai/tools/python-interpretator.js";
-import {Localization, type LocalizationParams} from "./localization.js";
+import {Localization} from "./localization.js";
+import type {LocalizationParams} from "./localization.js";
 
 function parseBooleanLike(value: string): boolean {
     const normalized = value.trim().toLowerCase();
@@ -220,13 +221,6 @@ const RuntimeEnvSchema = z.object({
     DISABLE_LOCAL_TOOLS: optionalBooleanSchema,
     LOCAL_TOOL_ALLOWLIST: optionalStringSchema,
     LOCAL_TOOL_DENYLIST: optionalStringSchema,
-    MCP_SERVERS: optionalStringSchema,
-
-    BUILTIN_MCP_SERVER_ENABLED: booleanWithDefaultSchema(true),
-    BUILTIN_MCP_SERVER_HOST: stringWithDefaultSchema("127.0.0.1"),
-    BUILTIN_MCP_SERVER_PORT: positiveIntWithDefaultSchema(3010),
-    BUILTIN_MCP_EXPORT_ALLOWLIST: optionalStringSchema,
-    BUILTIN_MCP_EXPORT_DENYLIST: optionalStringSchema,
 
     OLLAMA_API_KEY: optionalStringSchema,
     OLLAMA_ADDRESS: optionalStringSchema,
@@ -330,13 +324,6 @@ export class Environment {
     static DISABLE_LOCAL_TOOLS: boolean = false;
     static LOCAL_TOOL_ALLOWLIST?: string;
     static LOCAL_TOOL_DENYLIST?: string;
-    static MCP_SERVERS?: string;
-
-    static BUILTIN_MCP_SERVER_ENABLED: boolean = true;
-    static BUILTIN_MCP_SERVER_HOST: string = "127.0.0.1";
-    static BUILTIN_MCP_SERVER_PORT: number = 3010;
-    static BUILTIN_MCP_EXPORT_ALLOWLIST?: string;
-    static BUILTIN_MCP_EXPORT_DENYLIST?: string;
 
     static OLLAMA_API_KEY?: string;
     static OLLAMA_ADDRESS?: string;
@@ -916,6 +903,14 @@ export class Environment {
         return this.text("userSettingsVoiceSettingsTitle", "Voice & Circle Settings");
     }
 
+    static get userSettingsVoiceMediaSelectionTitle() {
+        return this.text("userSettingsVoiceMediaSelectionTitle", "Voice Message Behavior Selection");
+    }
+
+    static get userSettingsVideoMediaSelectionTitle() {
+        return this.text("userSettingsVideoMediaSelectionTitle", "Video Message Behavior Selection");
+    }
+
     static get userSettingsVoiceModeSelectionTitle() {
         return this.text("userSettingsVoiceModeSelectionTitle", "Voice Message Mode Selection");
     }
@@ -964,6 +959,10 @@ export class Environment {
         return this.text("userSettingsVoiceSettingsLabel", "Voice & circles");
     }
 
+    static get userSettingsVoiceCategoryLabel() {
+        return this.text("userSettingsVoiceCategoryLabel", "Voice");
+    }
+
     static get userSettingsVoiceReactionModeLabel() {
         return this.text("userSettingsVoiceReactionModeLabel", "React to voice messages");
     }
@@ -982,6 +981,10 @@ export class Environment {
 
     static get userSettingsBackButtonText() {
         return this.text("userSettingsBackButtonText", "Back");
+    }
+
+    static get userSettingsCloseButtonText() {
+        return this.text("userSettingsCloseButtonText", "Close");
     }
 
     static get userSettingsAiProviderButtonPrefix() {
@@ -1224,6 +1227,8 @@ export class Environment {
         if (screen === "responseLanguage" || screen === "language") return this.userSettingsResponseLanguageSelectionTitle;
         if (screen === "contextSize") return this.userSettingsContextSizeSelectionTitle;
         if (screen === "voiceSettings") return this.userSettingsVoiceSettingsTitle;
+        if (screen === "voiceMedia" || screen === "ignoreVoice") return this.userSettingsVoiceMediaSelectionTitle;
+        if (screen === "videoMedia" || screen === "ignoreVideo") return this.userSettingsVideoMediaSelectionTitle;
         if (screen === "voiceMode") return this.userSettingsVoiceModeSelectionTitle;
         if (screen === "voiceReactionMode") return this.userSettingsVoiceReactionModeSelectionTitle;
         if (screen === "voiceReplyMode") return this.userSettingsVoiceReplyModeSelectionTitle;
@@ -1981,7 +1986,6 @@ export class Environment {
         Environment.DISABLE_LOCAL_TOOLS = env.DISABLE_LOCAL_TOOLS ?? false;
         Environment.LOCAL_TOOL_ALLOWLIST = env.LOCAL_TOOL_ALLOWLIST;
         Environment.LOCAL_TOOL_DENYLIST = env.LOCAL_TOOL_DENYLIST;
-        Environment.MCP_SERVERS = env.MCP_SERVERS;
 
         Environment.OLLAMA_API_KEY = env.OLLAMA_API_KEY;
         Environment.OLLAMA_ADDRESS = env.OLLAMA_ADDRESS;

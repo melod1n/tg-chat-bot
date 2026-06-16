@@ -11,7 +11,15 @@ export type UserDbRow = {
     aiResponseLanguage: string | null;
     aiContextSize: number | null;
     aiVoiceMode: string | null;
+    aiVoiceReactionMode: string | null;
+    aiVoiceReplyMode: string | null;
+    aiVoiceSpeedMode: string | null;
     aiImageOutputMode: string | null;
+    aiChatOnlyMode: number | null;
+    aiIgnoreVoiceMessages: number | null;
+    aiIgnoreVideoMessages: number | null;
+    aiVoiceLikeMediaBehavior: string | null;
+    aiVideoMediaBehavior: string | null;
 };
 
 export type MessageDbRow = {

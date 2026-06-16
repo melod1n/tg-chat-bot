@@ -1,10 +1,10 @@
-import {StoredUser} from "../model/stored-user";
+import type {StoredUser} from "../model/stored-user";
 import {Dao} from "../base/dao";
 import {appLogger} from "../logging/logger";
 import {DatabaseManager} from "./database-manager";
-import {User} from "typescript-telegram-bot-api";
+import type {User} from "typescript-telegram-bot-api";
 import {boolToInt} from "../util/utils";
-import {UserDbRow} from "./db-types";
+import type {UserDbRow} from "./db-types";
 
 export class UserDao extends Dao<StoredUser, {id: number}, {ids: number[]}, UserDbRow | UserDbRow[]> {
 
@@ -32,7 +32,7 @@ export class UserDao extends Dao<StoredUser, {id: number}, {ids: number[]}, User
         this.logger.trace("get_by_id", {dao: "users", id: params.id, duration: `${diff}ms`, size: user ? 1 : 0});
 
         if (!user) return null;
-        return this.mapFrom([user])[0];
+        return this.mapFrom([user])[0] ?? null;
     }
 
     override async getByIds(params: { ids: number[] }): Promise<StoredUser[]> {
@@ -62,7 +62,7 @@ export class UserDao extends Dao<StoredUser, {id: number}, {ids: number[]}, User
 
     async updateSettings(
         id: number,
-        settings: Partial<Pick<StoredUser, "interfaceLanguage" | "aiProvider" | "aiResponseLanguage" | "aiContextSize" | "aiVoiceMode" | "aiImageOutputMode">>
+        settings: Partial<Pick<StoredUser, "interfaceLanguage" | "aiProvider" | "aiResponseLanguage" | "aiContextSize" | "aiVoiceMode" | "aiVoiceReactionMode" | "aiVoiceReplyMode" | "aiVoiceSpeedMode" | "aiImageOutputMode" | "aiChatOnlyMode" | "aiIgnoreVoiceMessages" | "aiIgnoreVideoMessages" | "aiVoiceLikeMediaBehavior" | "aiVideoMediaBehavior">>
     ): Promise<true> {
         await DatabaseManager.updateUserSettings(id, settings);
 
@@ -84,7 +84,15 @@ export class UserDao extends Dao<StoredUser, {id: number}, {ids: number[]}, User
                 aiResponseLanguage: null,
                 aiContextSize: null,
                 aiVoiceMode: null,
+                aiVoiceReactionMode: null,
+                aiVoiceReplyMode: null,
+                aiVoiceSpeedMode: null,
                 aiImageOutputMode: null,
+                aiChatOnlyMode: null,
+                aiIgnoreVoiceMessages: 1,
+                aiIgnoreVideoMessages: 1,
+                aiVoiceLikeMediaBehavior: null,
+                aiVideoMediaBehavior: null,
             };
         });
     }
@@ -104,7 +112,15 @@ export class UserDao extends Dao<StoredUser, {id: number}, {ids: number[]}, User
                 aiResponseLanguage: u.aiResponseLanguage === null ? undefined : u.aiResponseLanguage,
                 aiContextSize: u.aiContextSize === null ? undefined : u.aiContextSize,
                 aiVoiceMode: u.aiVoiceMode === null ? undefined : u.aiVoiceMode,
+                aiVoiceReactionMode: u.aiVoiceReactionMode === null ? undefined : u.aiVoiceReactionMode,
+                aiVoiceReplyMode: u.aiVoiceReplyMode === null ? undefined : u.aiVoiceReplyMode,
+                aiVoiceSpeedMode: u.aiVoiceSpeedMode === null ? undefined : u.aiVoiceSpeedMode,
                 aiImageOutputMode: u.aiImageOutputMode === null ? undefined : u.aiImageOutputMode,
+                aiChatOnlyMode: u.aiChatOnlyMode === null ? undefined : u.aiChatOnlyMode === 1,
+                aiIgnoreVoiceMessages: u.aiIgnoreVoiceMessages === null ? undefined : u.aiIgnoreVoiceMessages === 1,
+                aiIgnoreVideoMessages: u.aiIgnoreVideoMessages === null ? undefined : u.aiIgnoreVideoMessages === 1,
+                aiVoiceLikeMediaBehavior: u.aiVoiceLikeMediaBehavior === null ? undefined : u.aiVoiceLikeMediaBehavior,
+                aiVideoMediaBehavior: u.aiVideoMediaBehavior === null ? undefined : u.aiVideoMediaBehavior,
             };
         });
     }

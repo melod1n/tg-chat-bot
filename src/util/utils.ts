@@ -1,8 +1,9 @@
 import * as si from "systeminformation";
 import {appLogger} from "../logging/logger.js";
-import {Command} from "../base/command.js";
-import {CallbackCommand} from "../base/callback-command.js";
-import {
+import type {Command} from "../base/command.js";
+import type {CallbackCommand} from "../base/callback-command.js";
+import {TelegramBot} from "typescript-telegram-bot-api";
+import type {
     CallbackQuery,
     ChatMember,
     ChatMemberUpdated,
@@ -12,7 +13,6 @@ import {
     Message,
     ParseMode,
     PhotoSize,
-    TelegramBot,
     User
 } from "typescript-telegram-bot-api";
 import {Environment} from "../common/environment.js";
@@ -20,37 +20,40 @@ import {TelegramError} from "typescript-telegram-bot-api/dist/errors.js";
 import {bot, botUser, callbackCommands, commands, messageDao, photoDir} from "../index.js";
 import os from "os";
 import axios from "axios";
-import {MessageAudioPart, MessageImagePart, MessagePart} from "../common/message-part.js";
-import {StoredMessage} from "../model/stored-message.js";
+import type {MessageAudioPart, MessageImagePart, MessagePart} from "../common/message-part.js";
+import type {StoredMessage} from "../model/stored-message.js";
 import sharp from "sharp";
 import {UserStore} from "../common/user-store.js";
 import fs from "node:fs";
 import path from "node:path";
 import {MessageStore} from "../common/message-store.js";
 import {filterUserVisibleStoredAttachments} from "../common/attachment-visibility.js";
+import {getTelegramTextLimit} from "../common/telegram-message-limits.js";
 import {SystemInfo} from "../commands/system-info.js";
 import {PrefixResponse} from "../commands/prefix-response.js";
 import {ChatCommand} from "../base/chat-command.js";
 import {AiProvider} from "../model/ai-provider.js";
-import {SendOptions} from "../model/send-options.js";
-import {EditOptions} from "../model/edit-options.js";
-import {StoredUser} from "../model/stored-user.js";
-import {StoredAttachment} from "../model/stored-attachment.js";
-import {AiDownloadedFile} from "../ai/telegram-attachments.js";
+import type {SendOptions} from "../model/send-options.js";
+import type {EditOptions} from "../model/edit-options.js";
+import type {StoredUser} from "../model/stored-user.js";
+import type {StoredAttachment} from "../model/stored-attachment.js";
+import type {AiDownloadedFile} from "../ai/telegram-attachments.js";
 import {runUnifiedAi} from "../ai/unified-ai-runner.js";
 import {enqueueTelegramApiCall} from "./telegram-api-queue.js";
 import {AsyncSemaphore, KeyedAsyncLock} from "./async-lock.js";
 import {
-    resolveAiVoiceReactionModeForUser,
+    resolveAiChatOnlyModeForUser,
     resolveEffectiveAiProviderForUser,
     resolveInterfaceLocaleForUser,
-    shouldReactToVoiceMessage,
+    resolveAiVoiceLikeMediaBehaviorForUser,
+    resolveAiVideoMediaBehaviorForUser,
 } from "../common/user-ai-settings.js";
 import {Localization} from "../common/localization.js";
 import {createOllamaClient, resolveAiRuntimeTarget} from "../ai/ai-runtime-target.js";
 import {RandomUtils} from "./random-utils.js";
 import {HtmlUtils} from "./html-utils.js";
-import {ShellCommandResult, ShellCommandRunner} from "./shell-command-runner.js";
+import type {ShellCommandResult} from "./shell-command-runner.js";
+import {ShellCommandRunner} from "./shell-command-runner.js";
 import type {BoundaryValue, ErrorLike} from "../common/boundary-types.js";
 import {createStoredImageAttachment, photoCachePathForUniqueId, uniqueStoredAttachments} from "../common/stored-attachment-utils.js";
 import {runTelegramMessageAttachmentPipeline} from "../ai/user-request-pipeline/index.js";
@@ -95,6 +98,8 @@ export const isTooManyRequests = (e: Error | TelegramError) => {
 export const isMessageTooLong = (e: Error | TelegramError) => {
     return TelegramBot.isTelegramError(e) && e.response.description.includes("MESSAGE_TOO_LONG");
 };
+
+export const escapePlainMarkdownV2 = (text: string) => text.replace(/[\_*\[\]()~`>#+\-=|{}.!]/g, "\$&");
 
 export function searchChatCommand(
     commands: Command[],
@@ -318,6 +323,22 @@ export async function editMessageText(options: EditOptions, retries = 1) {
                 chatType,
             }
         );
+
+        if (message && message !== true) {
+            await MessageStore.put(message);
+        } else {
+            const stored = "message" in options
+                ? options.message
+                : await MessageStore.get(chatId, messageId);
+
+            if (stored) {
+                await MessageStore.put({
+                    ...stored,
+                    text: options.text,
+                });
+            }
+        }
+
         return Promise.resolve(message);
     } catch (error) {
         logError(error instanceof Error ? error : String(error));
@@ -541,7 +562,7 @@ export const delay = (ms: number, signal?: AbortSignal): Promise<void> =>
         }
     });
 
-export function buildCancelledGenerationText(baseText: string, provider: string, limit: number = 4096): string {
+export function buildCancelledGenerationText(baseText: string, provider: string, limit: number = getTelegramTextLimit(false)): string {
     const cancellationText = Environment.getCancelledText(provider);
     const separator = "\n\n";
     const trimmedBase = baseText.trim();
@@ -766,7 +787,9 @@ export async function loadImagesFromFileIds(sizes: PhotoSize[]): Promise<string[
     const responses = await Promise.all(imagePromises);
     const paths = await Promise.all(responses.map((res, index) => {
         try {
-            const uniqueFileId = maxSizes[index].unique_file_id;
+            const maxSize = maxSizes[index];
+            if (!maxSize) return null;
+            const uniqueFileId = maxSize.unique_file_id;
             const imageFilePath = path.join(photoDir, uniqueFileId + ".jpg");
             const src = Buffer.from(res.data);
             return fileWriteLocks.runExclusive(imageFilePath, async () => {
@@ -1313,7 +1336,7 @@ export function getPhotoMaxSize(photos: PhotoSize[] | undefined, target: number 
     if (photos.length === 0) return null;
 
     if (photos.length === 1) {
-        return photos[0];
+        return photos[0] ?? null;
     }
 
     return photos.reduce((prev, cur) => {
@@ -1533,10 +1556,7 @@ export async function processNewMessage(msg: Message, isGuest?: boolean): Promis
         if ((msg.new_chat_members?.length)) {
             const text = randomValue(Environment.ANSWERS.invite);
             if (text) {
-                await enqueueTelegramApiCall(
-                    () => bot.sendMessage({chat_id: msg.chat.id, text}),
-                    {method: "sendMessage", chatId: msg.chat.id, chatType: msg.chat.type}
-                ).catch(logError);
+                await sendMessage({chat_id: msg.chat.id, text}).catch(logError);
             }
             return;
         }
@@ -1544,10 +1564,7 @@ export async function processNewMessage(msg: Message, isGuest?: boolean): Promis
         if (msg.left_chat_member && msg.left_chat_member.id !== botUser.id) {
             const text = randomValue(Environment.ANSWERS.kick);
             if (text) {
-                await enqueueTelegramApiCall(
-                    () => bot.sendMessage({chat_id: msg.chat.id, text}),
-                    {method: "sendMessage", chatId: msg.chat.id, chatType: msg.chat.type}
-                ).catch(logError);
+                await sendMessage({chat_id: msg.chat.id, text}).catch(logError);
             }
             return;
         }
@@ -1589,6 +1606,7 @@ export async function processNewMessage(msg: Message, isGuest?: boolean): Promis
         const executed = await executeChatCommand(cmd, msg, cmdText);
 
         const hasVoiceLikeAttachment = !!msg.voice || !!msg.video_note;
+        const hasVideoAttachment = !!msg.video;
         const hasAudioAttachment = !!msg.voice || !!msg.audio || !!msg.document?.mime_type?.startsWith("audio/")
             || !!msg.video_note;
         const hasImageAttachment = !!msg.photo?.length || !!msg.document?.mime_type?.startsWith("image/");
@@ -1606,14 +1624,40 @@ export async function processNewMessage(msg: Message, isGuest?: boolean): Promis
             return;
         }
 
+        const chatOnlyMode = await resolveAiChatOnlyModeForUser(from.id);
         const isReplyToBot = !!msg.reply_to_message && msg.reply_to_message.from?.id === botUser.id;
-        const voiceReactionMode = hasVoiceLikeAttachment ? await resolveAiVoiceReactionModeForUser(from.id) : undefined;
-        const shouldReactToVoice = voiceReactionMode
-            ? shouldReactToVoiceMessage(voiceReactionMode, msg.chat.type, isReplyToBot)
-            : true;
+        if (chatOnlyMode && (hasVoiceLikeAttachment || hasVideoAttachment)) {
+            messageLogger.debug("message.skipped.chat_only_media", {chatId: msg.chat.id, messageId: msg.message_id});
+            return;
+        }
 
-        if (!shouldReactToVoice) {
-            messageLogger.debug("message.skipped.voice_reaction_scope", {chatId: msg.chat.id, messageId: msg.message_id});
+        const voiceLikeMediaBehavior = await resolveAiVoiceLikeMediaBehaviorForUser(from.id);
+        const videoMediaBehavior = await resolveAiVideoMediaBehaviorForUser(from.id);
+
+        function isAllowedByMediaBehavior(behavior: string | undefined, isPrivateChat: boolean, replyRequired: boolean): boolean {
+            if (!behavior) return true;
+            if (behavior === "ignore") return false;
+            if (behavior.startsWith("private_")) {
+                if (!isPrivateChat) return false;
+            } else if (behavior.startsWith("chat_")) {
+                if (isPrivateChat) return false;
+            }
+
+            if (behavior.endsWith("reply")) {
+                return replyRequired;
+            }
+
+            return true;
+        }
+
+        const isPrivateChat = msg.chat.type === "private";
+        if (hasVoiceLikeAttachment && !isAllowedByMediaBehavior(voiceLikeMediaBehavior, isPrivateChat, isReplyToBot)) {
+            messageLogger.debug("message.skipped.voice_behavior", {chatId: msg.chat.id, messageId: msg.message_id});
+            return;
+        }
+
+        if (hasVideoAttachment && !isAllowedByMediaBehavior(videoMediaBehavior, isPrivateChat, isReplyToBot)) {
+            messageLogger.debug("message.skipped.video_behavior", {chatId: msg.chat.id, messageId: msg.message_id});
             return;
         }
 

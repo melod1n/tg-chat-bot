@@ -1,4 +1,4 @@
-import {Message} from "typescript-telegram-bot-api";
+import type {Message} from "typescript-telegram-bot-api";
 import {Command} from "../base/command";
 import {UserStore} from "../common/user-store";
 import {
@@ -15,13 +15,13 @@ import {logError, replyToMessage} from "../util/utils";
 import {Environment} from "../common/environment";
 
 export class Settings extends Command {
-    command = ["settings", "config"];
-    argsMode = "optional" as const;
+    override command = ["settings", "config"];
+    override argsMode = "optional" as const;
 
-    title = Environment.commandTitles.settings;
-    description = Environment.commandDescriptions.settings;
+    override title = Environment.commandTitles.settings;
+    override description = Environment.commandDescriptions.settings;
 
-    async execute(msg: Message, match?: RegExpExecArray | null): Promise<void> {
+    override async execute(msg: Message, match?: RegExpExecArray | null): Promise<void> {
         if (!msg.from) return;
 
         await UserStore.put(msg.from);
@@ -46,6 +46,8 @@ export class Settings extends Command {
                 if (mode) {
                     settings = (await setUserAiVoiceMode(msg.from.id, mode)).settings;
                     screen = "voiceMode";
+                } else {
+                    screen = "voiceSettings";
                 }
             }
 

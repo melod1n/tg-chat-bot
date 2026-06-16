@@ -1,11 +1,13 @@
 import "dotenv/config";
-import {createClient, type Client as LibSqlClient} from "@libsql/client";
+import {createClient} from "@libsql/client";
+import type {Client as LibSqlClient} from "@libsql/client";
 import {createHash} from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import {Pool, type QueryResultRow} from "pg";
+import {Pool} from "pg";
+import type {QueryResultRow} from "pg";
 import {deflateRawSync} from "node:zlib";
 import {Environment} from "../common/environment";
 import {appLogger} from "../logging/logger";
@@ -64,7 +66,7 @@ export type DatabaseBackupPayload = {
     aiRequests?: StoredAiRequest[];
 };
 
-export type UserSettingsUpdate = Partial<Pick<UserDbRow, "interfaceLanguage" | "aiProvider" | "aiResponseLanguage" | "aiContextSize" | "aiVoiceMode" | "aiVoiceReactionMode" | "aiVoiceReplyMode" | "aiVoiceSpeedMode" | "aiImageOutputMode">>;
+export type UserSettingsUpdate = Partial<Pick<UserDbRow, "interfaceLanguage" | "aiProvider" | "aiResponseLanguage" | "aiContextSize" | "aiVoiceMode" | "aiVoiceReactionMode" | "aiVoiceReplyMode" | "aiVoiceSpeedMode" | "aiImageOutputMode" | "aiVoiceLikeMediaBehavior" | "aiVideoMediaBehavior">>;
 
 const USER_COLUMNS: readonly string[] = [
     "id",
@@ -83,6 +85,11 @@ const USER_COLUMNS: readonly string[] = [
     "aiVoiceReplyMode",
     "aiVoiceSpeedMode",
     "aiImageOutputMode",
+    "aiChatOnlyMode",
+    "aiIgnoreVoiceMessages",
+    "aiIgnoreVideoMessages",
+    "aiVoiceLikeMediaBehavior",
+    "aiVideoMediaBehavior",
 ];
 
 const MESSAGE_COLUMNS: readonly string[] = [
@@ -391,7 +398,12 @@ export class DatabaseManager {
                 "aiVoiceReactionMode",
                 "aiVoiceReplyMode",
                 "aiVoiceSpeedMode",
-                "aiImageOutputMode"
+                "aiImageOutputMode",
+                "aiChatOnlyMode",
+                "aiIgnoreVoiceMessages",
+                "aiIgnoreVideoMessages",
+                "aiVoiceLikeMediaBehavior",
+                "aiVideoMediaBehavior"
             FROM "users"
             ORDER BY "id"
         `);
@@ -416,7 +428,12 @@ export class DatabaseManager {
                 "aiVoiceReactionMode",
                 "aiVoiceReplyMode",
                 "aiVoiceSpeedMode",
-                "aiImageOutputMode"
+                "aiImageOutputMode",
+                "aiChatOnlyMode",
+                "aiIgnoreVoiceMessages",
+                "aiIgnoreVideoMessages",
+                "aiVoiceLikeMediaBehavior",
+                "aiVideoMediaBehavior"
             FROM "users"
             WHERE "id" = ${DatabaseManager.placeholder(1)}
             LIMIT 1
@@ -446,7 +463,12 @@ export class DatabaseManager {
                 "aiVoiceReactionMode",
                 "aiVoiceReplyMode",
                 "aiVoiceSpeedMode",
-                "aiImageOutputMode"
+                "aiImageOutputMode",
+                "aiChatOnlyMode",
+                "aiIgnoreVoiceMessages",
+                "aiIgnoreVideoMessages",
+                "aiVoiceLikeMediaBehavior",
+                "aiVideoMediaBehavior"
             FROM "users"
             WHERE "id" IN (__IN__)
             ORDER BY "id"
@@ -534,6 +556,18 @@ export class DatabaseManager {
         `, [chatId, id]);
 
         return rows[0] ?? null;
+    }
+
+    static async deleteMessageById(chatId: number, id: number): Promise<void> {
+        await DatabaseManager.ready;
+
+        await DatabaseManager.transaction(async tx => {
+            await tx.execute(`DELETE FROM "attachments" WHERE "messageChatId" = ${DatabaseManager.placeholder(1)} AND "messageId" = ${DatabaseManager.placeholder(2)}`, [chatId, id]);
+            await tx.execute(`DELETE FROM "artifacts" WHERE "messageChatId" = ${DatabaseManager.placeholder(1)} AND "messageId" = ${DatabaseManager.placeholder(2)}`, [chatId, id]);
+            await tx.execute(`DELETE FROM "request_audit" WHERE "messageChatId" = ${DatabaseManager.placeholder(1)} AND "messageId" = ${DatabaseManager.placeholder(2)}`, [chatId, id]);
+            await tx.execute(`DELETE FROM "ai_requests" WHERE "chatId" = ${DatabaseManager.placeholder(1)} AND "responseMessageId" = ${DatabaseManager.placeholder(2)}`, [chatId, id]);
+            await tx.execute(`DELETE FROM "messages" WHERE "chatId" = ${DatabaseManager.placeholder(1)} AND "id" = ${DatabaseManager.placeholder(2)}`, [chatId, id]);
+        });
     }
 
     static async getMessagesByIds(chatId: number, ids: number[]): Promise<MessageDbRow[]> {
@@ -857,6 +891,8 @@ export class DatabaseManager {
             }
         };
 
+        await measure("ensureUsersTable", () => DatabaseManager.ensureUsersTable());
+
         const currentVersion = await measure("getSchemaVersion", () => DatabaseManager.getSchemaVersion());
         if (currentVersion === SCHEMA_VERSION) {
             DatabaseManager.logger.success("startup.schema.done", {
@@ -874,7 +910,6 @@ export class DatabaseManager {
             targetVersion: SCHEMA_VERSION,
         });
 
-        await measure("ensureUsersTable", () => DatabaseManager.ensureUsersTable());
         await measure("ensureMessagesTable", () => DatabaseManager.ensureMessagesTable());
         await measure("ensureAttachmentsTable", () => DatabaseManager.ensureAttachmentsTable());
         await measure("ensureArtifactsTable", () => DatabaseManager.ensureArtifactsTable());
@@ -971,7 +1006,12 @@ export class DatabaseManager {
             "    \"aiVoiceReactionMode\" TEXT DEFAULT 'everywhere',",
             "    \"aiVoiceReplyMode\" TEXT DEFAULT 'never',",
             "    \"aiVoiceSpeedMode\" TEXT DEFAULT 'normal',",
-            "    \"aiImageOutputMode\" TEXT DEFAULT 'photo'",
+            "    \"aiImageOutputMode\" TEXT DEFAULT 'photo',",
+            "    \"aiChatOnlyMode\" INTEGER DEFAULT 0,",
+            "    \"aiIgnoreVoiceMessages\" INTEGER DEFAULT 1,",
+            "    \"aiIgnoreVideoMessages\" INTEGER DEFAULT 1,",
+            "    \"aiVoiceLikeMediaBehavior\" TEXT,",
+            "    \"aiVideoMediaBehavior\" TEXT",
             ");",
             "",
             "CREATE TABLE \"messages\"",
@@ -1085,12 +1125,17 @@ export class DatabaseManager {
                 DatabaseManager.sqlLiteral(user.aiVoiceReplyMode ?? "never"),
                 DatabaseManager.sqlLiteral(user.aiVoiceSpeedMode ?? "normal"),
                 DatabaseManager.sqlLiteral(user.aiImageOutputMode ?? "photo"),
+                DatabaseManager.sqlLiteral(user.aiChatOnlyMode === undefined ? 0 : (user.aiChatOnlyMode ? 1 : 0)),
+                DatabaseManager.sqlLiteral(user.aiIgnoreVoiceMessages === undefined ? 0 : (user.aiIgnoreVoiceMessages ? 1 : 0)),
+                DatabaseManager.sqlLiteral(user.aiIgnoreVideoMessages === undefined ? 0 : (user.aiIgnoreVideoMessages ? 1 : 0)),
+                DatabaseManager.sqlLiteral(user.aiVoiceLikeMediaBehavior ?? null),
+                DatabaseManager.sqlLiteral(user.aiVideoMediaBehavior ?? null),
             ].join(", ")})`;
         });
 
         if (userRows.length) {
             lines.push(
-                "INSERT INTO \"users\" (\"id\", \"isBot\", \"firstName\", \"lastName\", \"userName\", \"isPremium\", \"langCode\", \"interfaceLanguage\", \"aiProvider\", \"aiResponseLanguage\", \"aiContextSize\", \"aiVoiceMode\", \"aiVoiceReactionMode\", \"aiVoiceReplyMode\", \"aiVoiceSpeedMode\", \"aiImageOutputMode\") VALUES",
+                "INSERT INTO \"users\" (\"id\", \"isBot\", \"firstName\", \"lastName\", \"userName\", \"isPremium\", \"langCode\", \"interfaceLanguage\", \"aiProvider\", \"aiResponseLanguage\", \"aiContextSize\", \"aiVoiceMode\", \"aiVoiceReactionMode\", \"aiVoiceReplyMode\", \"aiVoiceSpeedMode\", \"aiImageOutputMode\", \"aiChatOnlyMode\", \"aiIgnoreVoiceMessages\", \"aiIgnoreVideoMessages\", \"aiVoiceLikeMediaBehavior\", \"aiVideoMediaBehavior\") VALUES",
                 `${userRows.join(",\n")};`,
                 "",
             );
@@ -1288,6 +1333,11 @@ export class DatabaseManager {
             aiVoiceReplyMode: user.aiVoiceReplyMode ?? undefined,
             aiVoiceSpeedMode: user.aiVoiceSpeedMode ?? undefined,
             aiImageOutputMode: user.aiImageOutputMode ?? undefined,
+            aiChatOnlyMode: user.aiChatOnlyMode === null ? undefined : user.aiChatOnlyMode === 1,
+            aiIgnoreVoiceMessages: user.aiIgnoreVoiceMessages === null ? undefined : user.aiIgnoreVoiceMessages === 1,
+            aiIgnoreVideoMessages: user.aiIgnoreVideoMessages === null ? undefined : user.aiIgnoreVideoMessages === 1,
+            aiVoiceLikeMediaBehavior: user.aiVoiceLikeMediaBehavior ?? undefined,
+            aiVideoMediaBehavior: user.aiVideoMediaBehavior ?? undefined,
         };
     }
 
@@ -1344,6 +1394,11 @@ export class DatabaseManager {
             aiVoiceReplyMode: DatabaseManager.normalizeNullableString(user.aiVoiceReplyMode, "users.aiVoiceReplyMode"),
             aiVoiceSpeedMode: DatabaseManager.normalizeNullableString(user.aiVoiceSpeedMode, "users.aiVoiceSpeedMode"),
             aiImageOutputMode: DatabaseManager.normalizeNullableString(user.aiImageOutputMode, "users.aiImageOutputMode"),
+            aiChatOnlyMode: DatabaseManager.normalizeNullableBoolToInt(user.aiChatOnlyMode, "users.aiChatOnlyMode"),
+            aiIgnoreVoiceMessages: DatabaseManager.normalizeNullableBoolToInt(user.aiIgnoreVoiceMessages, "users.aiIgnoreVoiceMessages"),
+            aiIgnoreVideoMessages: DatabaseManager.normalizeNullableBoolToInt(user.aiIgnoreVideoMessages, "users.aiIgnoreVideoMessages"),
+            aiVoiceLikeMediaBehavior: DatabaseManager.normalizeNullableString(user.aiVoiceLikeMediaBehavior, "users.aiVoiceLikeMediaBehavior"),
+            aiVideoMediaBehavior: DatabaseManager.normalizeNullableString(user.aiVideoMediaBehavior, "users.aiVideoMediaBehavior"),
         };
     }
 
@@ -1828,7 +1883,7 @@ export class DatabaseManager {
     private static crc32(buffer: Buffer): number {
         let crc = 0xffffffff;
         for (const byte of buffer) {
-            crc = DatabaseManager.CRC32_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+            crc = DatabaseManager.CRC32_TABLE[(crc ^ byte) & 0xff]! ^ (crc >>> 8);
         }
         return (crc ^ 0xffffffff) >>> 0;
     }
@@ -1856,7 +1911,12 @@ export class DatabaseManager {
                 "aiVoiceReactionMode" TEXT DEFAULT 'everywhere',
                 "aiVoiceReplyMode" TEXT DEFAULT 'never',
                 "aiVoiceSpeedMode" TEXT DEFAULT 'normal',
-                "aiImageOutputMode" TEXT DEFAULT 'photo'
+                "aiImageOutputMode" TEXT DEFAULT 'photo',
+                "aiChatOnlyMode" INTEGER DEFAULT 0,
+                "aiIgnoreVoiceMessages" INTEGER DEFAULT 1,
+                "aiIgnoreVideoMessages" INTEGER DEFAULT 1,
+                "aiVoiceLikeMediaBehavior" TEXT,
+                "aiVideoMediaBehavior" TEXT
             )
         `);
 
@@ -1872,6 +1932,11 @@ export class DatabaseManager {
             {name: "aiVoiceReplyMode", sql: "\"aiVoiceReplyMode\" TEXT DEFAULT 'never'"},
             {name: "aiVoiceSpeedMode", sql: "\"aiVoiceSpeedMode\" TEXT DEFAULT 'normal'"},
             {name: "aiImageOutputMode", sql: "\"aiImageOutputMode\" TEXT DEFAULT 'photo'"},
+            {name: "aiChatOnlyMode", sql: "\"aiChatOnlyMode\" INTEGER DEFAULT 0"},
+            {name: "aiIgnoreVoiceMessages", sql: "\"aiIgnoreVoiceMessages\" INTEGER DEFAULT 1"},
+            {name: "aiIgnoreVideoMessages", sql: "\"aiIgnoreVideoMessages\" INTEGER DEFAULT 1"},
+            {name: "aiVoiceLikeMediaBehavior", sql: "\"aiVoiceLikeMediaBehavior\" TEXT"},
+            {name: "aiVideoMediaBehavior", sql: "\"aiVideoMediaBehavior\" TEXT"},
         ].filter(column => !columns.has(column.name));
 
         for (const column of missingColumns) {

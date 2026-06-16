@@ -11,5 +11,13 @@ export type StoredUser = {
     aiResponseLanguage?: string;
     aiContextSize?: number;
     aiVoiceMode?: string;
+    aiVoiceReactionMode?: string;
+    aiVoiceReplyMode?: string;
+    aiVoiceSpeedMode?: string;
     aiImageOutputMode?: string;
+    aiChatOnlyMode?: boolean;
+    aiIgnoreVoiceMessages?: boolean;
+    aiIgnoreVideoMessages?: boolean;
+    aiVoiceLikeMediaBehavior?: string;
+    aiVideoMediaBehavior?: string;
 }
