@@ -103,6 +103,7 @@
   "userSettingsVoiceModeLabel": "Голосові повідомлення",
   "userSettingsImageOutputLabel": "Зображення",
   "userSettingsBackButtonText": "Назад",
+  "userSettingsCloseButtonText": "Закрити",
   "userSettingsAiProviderButtonPrefix": "AI-провайдер",
   "userSettingsInterfaceLanguageButtonPrefix": "Мова інтерфейсу",
   "userSettingsResponseLanguageButtonPrefix": "Мова відповідей",

@@ -78,6 +78,7 @@
   "userSettingsVoiceModeLabel": "Voice messages",
   "userSettingsImageOutputLabel": "Image output",
   "userSettingsBackButtonText": "Back",
+  "userSettingsCloseButtonText": "Close",
   "userSettingsAiProviderButtonPrefix": "AI provider",
   "userSettingsInterfaceLanguageButtonPrefix": "Interface language",
   "userSettingsResponseLanguageButtonPrefix": "Response language",

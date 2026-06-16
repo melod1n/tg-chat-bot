@@ -104,6 +104,7 @@
   "userSettingsVoiceModeLabel": "Голосовые сообщения",
   "userSettingsImageOutputLabel": "Изображения",
   "userSettingsBackButtonText": "Назад",
+  "userSettingsCloseButtonText": "Закрыть",
   "userSettingsAiProviderButtonPrefix": "AI-провайдер",
   "userSettingsInterfaceLanguageButtonPrefix": "Язык интерфейса",
   "userSettingsResponseLanguageButtonPrefix": "Язык ответов",
