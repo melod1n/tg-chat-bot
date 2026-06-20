@@ -18,13 +18,11 @@ import {PIPELINE_ATTACHMENT_LIMIT_BYTES} from "./user-request-pipeline";
 import {recordToolCall} from "../common/ai-observability.js";
 import {shouldRenderStreamStatus} from "./stream-status-throttle.js";
 import {escapeMarkdownV2Text, formatTelegramMarkdownV2, renderPlainTextMarkdownLite, TELEGRAM_MARKDOWN_V2_PARSE_MODE} from "../util/markdown-v2-renderer";
-import {TelegramRawRichMessageApi} from "../util/telegram-raw-rich-message-api";
 import {TELEGRAM_CAPTION_LIMIT, TELEGRAM_RICH_TEXT_LIMIT, getTelegramTextLimit, truncateTelegramText} from "../common/telegram-message-limits.js";
 
 const TELEGRAM_PHOTO_LIMIT_BYTES = 10 * 1024 * 1024;
 const EDIT_INTERVAL_MS = 4500;
 const logger = appLogger.child("telegram-stream-message");
-const rawRichMessageApi = new TelegramRawRichMessageApi();
 
 export type TelegramArtifactFile = {
     kind: "image" | "file";
@@ -370,21 +368,33 @@ export class TelegramStreamMessage {
                 try {
                     if (!this.stream && !this.waitMessage) {
                         if (!this.isGuest) {
-                            this.waitMessage = await rawRichMessageApi.sendRichReply({
-                                chatId: this.sourceMessage.chat.id,
-                                chatType: this.sourceMessage.chat.type,
-                                replyToMessageId: this.sourceMessage.message_id,
-                                text: next,
-                            });
+                            this.waitMessage = await enqueueTelegramApiCall(
+                                () => bot.sendRichMessage({
+                                    chat_id: this.sourceMessage.chat.id,
+                                    reply_parameters: {message_id: this.sourceMessage.message_id},
+                                    rich_message: {markdown: next},
+                                }),
+                                {
+                                    method: "sendRichMessage",
+                                    chatId: this.sourceMessage.chat.id,
+                                    chatType: this.sourceMessage.chat.type,
+                                }
+                            );
                         }
                     } else if (this.waitMessage) {
-                        const result = await rawRichMessageApi.editMessageText({
-                            chatId: this.waitMessage.chat.id,
-                            chatType: this.waitMessage.chat.type,
-                            messageId: this.waitMessage.message_id,
-                            text: next,
-                            replyMarkup: replyMarkup ?? this.emptyKeyboard(),
-                        });
+                        const result = await enqueueTelegramApiCall(
+                            () => bot.editMessageText({
+                                chat_id: this.waitMessage!.chat.id,
+                                message_id: this.waitMessage!.message_id,
+                                rich_message: {markdown: next},
+                                reply_markup: replyMarkup ?? this.emptyKeyboard(),
+                            }),
+                            {
+                                method: "editMessageText",
+                                chatId: this.waitMessage.chat.id,
+                                chatType: this.waitMessage.chat.type,
+                            }
+                        );
                         if (result && result !== true) this.waitMessage = result;
                     }
 
