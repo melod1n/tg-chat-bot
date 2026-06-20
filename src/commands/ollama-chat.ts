@@ -24,6 +24,7 @@ export class OllamaChat extends ChatCommand {
             stream: true,
             think: command.startsWith("think"),
             synthesizeSpeechResponse: command.endsWith("-voice"),
+            useUserProviderInstanceConfig: false,
         });
     }
 }

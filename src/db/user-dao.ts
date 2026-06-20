@@ -62,7 +62,7 @@ export class UserDao extends Dao<StoredUser, {id: number}, {ids: number[]}, User
 
     async updateSettings(
         id: number,
-        settings: Partial<Pick<StoredUser, "interfaceLanguage" | "aiProvider" | "aiResponseLanguage" | "aiContextSize" | "aiVoiceMode" | "aiVoiceReactionMode" | "aiVoiceReplyMode" | "aiVoiceSpeedMode" | "aiImageOutputMode" | "aiChatOnlyMode" | "aiIgnoreVoiceMessages" | "aiIgnoreVideoMessages" | "aiVoiceLikeMediaBehavior" | "aiVideoMediaBehavior">>
+        settings: Partial<Pick<StoredUser, "interfaceLanguage" | "aiProvider" | "aiProviderInstanceId" | "aiResponseLanguage" | "aiContextSize" | "aiVoiceMode" | "aiVoiceReactionMode" | "aiVoiceReplyMode" | "aiVoiceSpeedMode" | "aiImageOutputMode" | "aiChatOnlyMode" | "aiIgnoreVoiceMessages" | "aiIgnoreVideoMessages" | "aiVoiceLikeMediaBehavior" | "aiVideoMediaBehavior">>
     ): Promise<true> {
         await DatabaseManager.updateUserSettings(id, settings);
 
@@ -81,6 +81,7 @@ export class UserDao extends Dao<StoredUser, {id: number}, {ids: number[]}, User
                 langCode: u.language_code ?? null,
                 interfaceLanguage: null,
                 aiProvider: null,
+                aiProviderInstanceId: null,
                 aiResponseLanguage: null,
                 aiContextSize: null,
                 aiVoiceMode: null,
@@ -91,8 +92,8 @@ export class UserDao extends Dao<StoredUser, {id: number}, {ids: number[]}, User
                 aiChatOnlyMode: null,
                 aiIgnoreVoiceMessages: 1,
                 aiIgnoreVideoMessages: 1,
-                aiVoiceLikeMediaBehavior: null,
-                aiVideoMediaBehavior: null,
+                aiVoiceLikeMediaBehavior: "ignore",
+                aiVideoMediaBehavior: "ignore",
             };
         });
     }
@@ -109,6 +110,7 @@ export class UserDao extends Dao<StoredUser, {id: number}, {ids: number[]}, User
                 langCode: u.langCode === null ? undefined : u.langCode,
                 interfaceLanguage: u.interfaceLanguage === null ? undefined : u.interfaceLanguage,
                 aiProvider: u.aiProvider === null ? undefined : u.aiProvider,
+                aiProviderInstanceId: u.aiProviderInstanceId === null ? undefined : u.aiProviderInstanceId,
                 aiResponseLanguage: u.aiResponseLanguage === null ? undefined : u.aiResponseLanguage,
                 aiContextSize: u.aiContextSize === null ? undefined : u.aiContextSize,
                 aiVoiceMode: u.aiVoiceMode === null ? undefined : u.aiVoiceMode,

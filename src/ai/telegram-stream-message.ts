@@ -5,7 +5,7 @@ import {buildCancelledGenerationText, isMarkupFailed, logError, replyToMessage} 
 import {Environment} from "../common/environment";
 import {MessageStore} from "../common/message-store";
 import {createQueuedFunction} from "../util/async-lock";
-import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
+import {enqueueTelegramApiCall, type TelegramApiQueueTaskOptions} from "../util/telegram-api-queue";
 import {appLogger} from "../logging/logger";
 import fs from "node:fs";
 import path from "node:path";
@@ -19,6 +19,7 @@ import {recordToolCall} from "../common/ai-observability.js";
 import {shouldRenderStreamStatus} from "./stream-status-throttle.js";
 import {escapeMarkdownV2Text, formatTelegramMarkdownV2, renderPlainTextMarkdownLite, TELEGRAM_MARKDOWN_V2_PARSE_MODE} from "../util/markdown-v2-renderer";
 import {TELEGRAM_CAPTION_LIMIT, TELEGRAM_RICH_TEXT_LIMIT, getTelegramTextLimit, truncateTelegramText} from "../common/telegram-message-limits.js";
+import type {BoundaryValue} from "../common/boundary-types";
 
 const TELEGRAM_PHOTO_LIMIT_BYTES = 10 * 1024 * 1024;
 const EDIT_INTERVAL_MS = 4500;
@@ -62,6 +63,7 @@ export class TelegramStreamMessage {
     private cancelledProvider = "";
     private readonly sendImagesAsDocuments: boolean;
     private readonly telegramTextLimit: number;
+    private readonly abortSignal?: AbortSignal;
     private readonly startedAt = Date.now();
     private readonly enqueueEdit = createQueuedFunction();
     private readonly toolExecutions: TelegramToolExecutionRecord[] = [];
@@ -77,9 +79,15 @@ export class TelegramStreamMessage {
         private readonly isGuest?: boolean,
         imageOutputMode: UserAiImageOutputMode = "photo",
         isPremiumBot = false,
+        abortSignal?: AbortSignal,
     ) {
         this.sendImagesAsDocuments = imageOutputMode === AI_IMAGE_OUTPUT_MODE_DOCUMENT;
         this.telegramTextLimit = getTelegramTextLimit(isPremiumBot);
+        this.abortSignal = abortSignal;
+    }
+
+    private enqueueTelegramApiCall<T extends BoundaryValue>(task: () => Promise<T>, options: TelegramApiQueueTaskOptions): Promise<T> {
+        return enqueueTelegramApiCall(task, this.abortSignal ? {...options, signal: this.abortSignal} : options);
     }
 
     keyboard(): InlineKeyboardMarkup {
@@ -120,7 +128,7 @@ export class TelegramStreamMessage {
         if (!this.waitMessage) return;
 
         try {
-            await enqueueTelegramApiCall(
+            await this.enqueueTelegramApiCall(
                 () => bot.editMessageReplyMarkup({
                     chat_id: this.waitMessage!.chat.id,
                     message_id: this.waitMessage!.message_id,
@@ -173,7 +181,7 @@ export class TelegramStreamMessage {
 
             try {
                 await MessageStore.put(this.targetMessage).catch(logError);
-                const result = await enqueueTelegramApiCall(
+                const result = await this.enqueueTelegramApiCall(
                     () => bot.editMessageText({
                         chat_id: this.targetMessage!.chat.id,
                         message_id: this.targetMessage!.message_id,
@@ -205,7 +213,7 @@ export class TelegramStreamMessage {
 
                 if (isMarkupFailed(e as Error)) {
                     try {
-                        const result = await enqueueTelegramApiCall(
+                        const result = await this.enqueueTelegramApiCall(
                             () => bot.editMessageText({
                                 chat_id: this.targetMessage!.chat.id,
                                 message_id: this.targetMessage!.message_id,
@@ -429,7 +437,7 @@ export class TelegramStreamMessage {
             } else {
                 if (this.waitMessage) {
                     const result = this.mediaMode
-                        ? await enqueueTelegramApiCall(
+                        ? await this.enqueueTelegramApiCall(
                             () => bot.editMessageCaption({
                                 chat_id: this.waitMessage!.chat.id,
                                 message_id: this.waitMessage!.message_id,
@@ -443,7 +451,7 @@ export class TelegramStreamMessage {
                                 chatType: this.waitMessage.chat.type,
                             }
                         )
-                        : await enqueueTelegramApiCall(
+                        : await this.enqueueTelegramApiCall(
                             () => bot.editMessageText({
                                 chat_id: this.waitMessage!.chat.id,
                                 message_id: this.waitMessage!.message_id,
@@ -482,7 +490,7 @@ export class TelegramStreamMessage {
                         }
                     } else if (this.waitMessage) {
                         const result = this.mediaMode
-                            ? await enqueueTelegramApiCall(
+                            ? await this.enqueueTelegramApiCall(
                                 () => bot.editMessageCaption({
                                     chat_id: this.waitMessage!.chat.id,
                                     message_id: this.waitMessage!.message_id,
@@ -495,7 +503,7 @@ export class TelegramStreamMessage {
                                     chatType: this.waitMessage.chat.type,
                                 }
                             )
-                            : await enqueueTelegramApiCall(
+                            : await this.enqueueTelegramApiCall(
                                 () => bot.editMessageText({
                                     chat_id: this.waitMessage!.chat.id,
                                     message_id: this.waitMessage!.message_id,
@@ -555,7 +563,7 @@ export class TelegramStreamMessage {
                     ? await this.sendImageAsDocument(upload!, next)
                     : await (async () => {
                         try {
-                            return await enqueueTelegramApiCall(
+                            return await this.enqueueTelegramApiCall(
                                 () => bot.sendPhoto({
                                     chat_id: this.sourceMessage.chat.id,
                                     photo: image,
@@ -572,7 +580,7 @@ export class TelegramStreamMessage {
                         } catch (e) {
                             if (!isMarkupFailed(e as Error)) throw e;
 
-                            return await enqueueTelegramApiCall(
+                            return await this.enqueueTelegramApiCall(
                                 () => bot.sendPhoto({
                                     chat_id: this.sourceMessage.chat.id,
                                     photo: image,
@@ -598,7 +606,7 @@ export class TelegramStreamMessage {
 
         const upload = useDocument ? this.createImageUpload(image, attachment) : null;
         try {
-            const result = await enqueueTelegramApiCall(
+            const result = await this.enqueueTelegramApiCall(
                 () => bot.editMessageMedia({
                     chat_id: this.waitMessage!.chat.id,
                     message_id: this.waitMessage!.message_id,
@@ -631,7 +639,7 @@ export class TelegramStreamMessage {
             const message = e instanceof Error ? e.message : String(e);
             if (!useDocument && isMarkupFailed(e as Error)) {
                 try {
-                    const result = await enqueueTelegramApiCall(
+                    const result = await this.enqueueTelegramApiCall(
                         () => bot.editMessageMedia({
                             chat_id: this.waitMessage!.chat.id,
                             message_id: this.waitMessage!.message_id,
@@ -705,7 +713,7 @@ export class TelegramStreamMessage {
         const formattedCaption = formatTelegramMarkdownV2(caption);
         const isPhoto = this.isPhotoArtifact(file);
 
-        await enqueueTelegramApiCall(
+        await this.enqueueTelegramApiCall(
             () => bot.sendChatAction({
                 chat_id: this.sourceMessage.chat.id,
                 action: isPhoto ? "upload_photo" : "upload_document",
@@ -720,7 +728,7 @@ export class TelegramStreamMessage {
         let sent: Message;
         if (isPhoto) {
             try {
-                sent = await enqueueTelegramApiCall(
+                sent = await this.enqueueTelegramApiCall(
                     async () => {
                         const upload = this.createArtifactUpload(file);
                         try {
@@ -795,7 +803,7 @@ export class TelegramStreamMessage {
     }
 
     private async sendImageAsDocument(upload: FileOptions, caption: string): Promise<Message> {
-        return enqueueTelegramApiCall(
+        return this.enqueueTelegramApiCall(
             () => bot.sendDocument({
                 chat_id: this.sourceMessage.chat.id,
                 document: upload,
@@ -812,7 +820,7 @@ export class TelegramStreamMessage {
     }
 
     private async sendArtifactAsDocument(file: TelegramArtifactFile, caption: string): Promise<Message> {
-        return enqueueTelegramApiCall(
+        return this.enqueueTelegramApiCall(
             async () => {
                 const upload = this.createArtifactUpload(file);
                 try {
@@ -930,7 +938,7 @@ export class TelegramStreamMessage {
 
         const message = this.waitMessage;
         try {
-            await enqueueTelegramApiCall(
+            await this.enqueueTelegramApiCall(
                 () => bot.deleteMessage({
                     chat_id: message.chat.id,
                     message_id: message.message_id,

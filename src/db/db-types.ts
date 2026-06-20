@@ -8,6 +8,7 @@ export type UserDbRow = {
     langCode: string | null;
     interfaceLanguage: string | null;
     aiProvider: string | null;
+    aiProviderInstanceId: number | null;
     aiResponseLanguage: string | null;
     aiContextSize: number | null;
     aiVoiceMode: string | null;
@@ -20,6 +21,24 @@ export type UserDbRow = {
     aiIgnoreVideoMessages: number | null;
     aiVoiceLikeMediaBehavior: string | null;
     aiVideoMediaBehavior: string | null;
+};
+
+export type AiProviderInstanceDbRow = {
+    id: number;
+    providerType: string;
+    displayName: string;
+    enabled: number;
+    sortOrder: number;
+    isDefault: number;
+    legacyKey: string | null;
+    configJson: string;
+    createdAt: string;
+    updatedAt: string;
+};
+
+export type AiProviderInstanceTierDbRow = {
+    providerInstanceId: number;
+    tier: string;
 };
 
 export type MessageDbRow = {

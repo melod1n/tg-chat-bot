@@ -1,11 +1,11 @@
 import type {InlineKeyboardMarkup} from "typescript-telegram-bot-api";
 import {Environment} from "./environment";
 import {DEFAULT_AI_PROVIDER_CHOICE, getContextSizeLabel, getInterfaceLanguageLabel, getMediaBehaviorLabel, getProviderChoiceLabel, getResponseLanguageLabel, getImageOutputModeLabel, getVoiceModeLabel, getUserAiMediaBehaviorChoices, getUserLanguageChoices} from "./user-ai-settings";
-import type {EffectiveUserAiSettings, UserAiContextSizeChoice, UserAiImageOutputMode, UserAiMediaBehavior, UserAiProviderChoice, UserAiResponseLanguage, UserAiVoiceMode, UserInterfaceLanguage} from "./user-ai-settings";
+import type {EffectiveUserAiSettings, UserAiContextSizeChoice, UserAiImageOutputMode, UserAiMediaBehavior, UserAiProviderInstanceChoice, UserAiResponseLanguage, UserAiVoiceMode, UserInterfaceLanguage} from "./user-ai-settings";
 
 export const USER_SETTINGS_CALLBACK_PREFIX = "/settings";
 
-export type UserSettingsScreen = "main" | "provider" | "interfaceLanguage" | "responseLanguage" | "contextSize" | "voiceSettings" | "voiceMode" | "voiceMedia" | "videoMedia" | "ignoreVoice" | "ignoreVideo" | "imageOutput" | "chatOnly" | "close";
+export type UserSettingsScreen = "main" | "provider" | "interfaceLanguage" | "responseLanguage" | "contextSize" | "voiceSettings" | "voiceMode" | "voiceMedia" | "videoMedia" | "ignoreVoice" | "ignoreVideo" | "imageOutput" | "chatOnly" | "close" | "providers" | "providerDetail" | "providerType" | "providerDisplayName" | "providerEnabled" | "providerSortOrder" | "providerDefault" | "providerLegacyKey" | "providerConfigJson" | "providerTiers" | "providerDelete" | "providerDeleteConfirm" | "providerCreate";
 
 function tierLabel(tier: EffectiveUserAiSettings["tier"]): string {
     const labels: Record<EffectiveUserAiSettings["tier"], string> = {
@@ -17,7 +17,7 @@ function tierLabel(tier: EffectiveUserAiSettings["tier"]): string {
     return labels[tier];
 }
 
-function callbackData(settings: EffectiveUserAiSettings, screen: UserSettingsScreen, value?: string): string {
+function callbackData(settings: EffectiveUserAiSettings, screen: UserSettingsScreen, value?: string | number): string {
     return [USER_SETTINGS_CALLBACK_PREFIX, String(settings.userId), screen, value].filter(Boolean).join(" ");
 }
 
@@ -26,8 +26,12 @@ function selectedText(selected: boolean, text: string): string {
 }
 
 function currentProviderText(settings: EffectiveUserAiSettings): string {
-    if (settings.providerChoice !== DEFAULT_AI_PROVIDER_CHOICE) {
-        return getProviderChoiceLabel(settings.providerChoice);
+    if (settings.providerInstanceChoice !== DEFAULT_AI_PROVIDER_CHOICE) {
+        const instance = settings.availableProviderInstances.find(item => item.id === settings.providerInstanceChoice);
+        if (instance) {
+            const status = instance.enabled ? "" : " (disabled)";
+            return `${instance.displayName} · ${instance.providerType.toLowerCase()} · #${instance.id}${status}`;
+        }
     }
 
     return `${getProviderChoiceLabel(DEFAULT_AI_PROVIDER_CHOICE)} (${getProviderChoiceLabel(Environment.DEFAULT_AI_PROVIDER)})`;
@@ -59,6 +63,19 @@ function normalizeUserSettingsScreen(screenValue: string | undefined): UserSetti
         case "imageOutput":
         case "chatOnly":
         case "close":
+        case "providers":
+        case "providerDetail":
+        case "providerType":
+        case "providerDisplayName":
+        case "providerEnabled":
+        case "providerSortOrder":
+        case "providerDefault":
+        case "providerLegacyKey":
+        case "providerConfigJson":
+        case "providerTiers":
+        case "providerDelete":
+        case "providerDeleteConfirm":
+        case "providerCreate":
             return screenValue;
         default:
             return null;
@@ -104,20 +121,40 @@ export function formatUserSettingsText(settings: EffectiveUserAiSettings, screen
 }
 
 export function buildUserSettingsKeyboard(settings: EffectiveUserAiSettings, screen: UserSettingsScreen = "main"): InlineKeyboardMarkup {
+    if (screen === "providers") {
+        return {
+            inline_keyboard: [
+                [{text: "Create provider", callback_data: callbackData(settings, "providerCreate")}],
+                [{text: Environment.userSettingsBackButtonText, callback_data: callbackData(settings, "main")}],
+            ],
+        };
+    }
+
     if (screen === "provider") {
         return {
             inline_keyboard: [
-                ...settings.availableProviderChoices.map(choice => {
+                ...settings.availableProviderInstanceChoices.map(choice => {
                     const text = choice === DEFAULT_AI_PROVIDER_CHOICE
-                        ? currentProviderText({...settings, providerChoice: DEFAULT_AI_PROVIDER_CHOICE})
-                        : getProviderChoiceLabel(choice);
+                        ? currentProviderText({...settings, providerInstanceChoice: DEFAULT_AI_PROVIDER_CHOICE})
+                        : (() => {
+                            const instance = settings.availableProviderInstances.find(item => item.id === choice);
+                            return instance ? `${instance.displayName} · ${instance.providerType.toLowerCase()} · #${instance.id}` : String(choice);
+                        })();
 
                     return [{
-                        text: selectedText(settings.providerChoice === choice, text),
+                        text: selectedText(settings.providerInstanceChoice === choice, text),
                         callback_data: callbackData(settings, "provider", choice),
                     }];
                 }),
                 [{text: Environment.userSettingsBackButtonText, callback_data: callbackData(settings, "main")}],
+            ],
+        };
+    }
+
+    if (screen === "providerDetail" || screen === "providerType" || screen === "providerDisplayName" || screen === "providerEnabled" || screen === "providerSortOrder" || screen === "providerDefault" || screen === "providerLegacyKey" || screen === "providerConfigJson" || screen === "providerTiers" || screen === "providerDelete" || screen === "providerDeleteConfirm" || screen === "providerCreate") {
+        return {
+            inline_keyboard: [
+                [{text: Environment.userSettingsBackButtonText, callback_data: callbackData(settings, "providers")}],
             ],
         };
     }
@@ -217,6 +254,10 @@ export function buildUserSettingsKeyboard(settings: EffectiveUserAiSettings, scr
                 text: Environment.getUserSettingsFieldText(Environment.userSettingsAiProviderButtonPrefix, currentProviderText(settings)),
                 callback_data: callbackData(settings, "provider")
             }],
+            ...(settings.tier === "creator" || settings.tier === "admin" ? [[{
+                text: "AI providers",
+                callback_data: callbackData(settings, "providers")
+            }]] : []),
             [{
                 text: Environment.getUserSettingsFieldText(Environment.userSettingsInterfaceLanguageButtonPrefix, getInterfaceLanguageLabel(settings.interfaceLanguage)),
                 callback_data: callbackData(settings, "interfaceLanguage")
@@ -256,7 +297,8 @@ export function buildUserSettingsKeyboard(settings: EffectiveUserAiSettings, scr
 export function parseUserSettingsCallbackData(data: string | undefined): {
     userId: number;
     screen: UserSettingsScreen;
-    providerChoice?: UserAiProviderChoice;
+    value?: string;
+    providerInstanceChoice?: UserAiProviderInstanceChoice;
     interfaceLanguage?: UserInterfaceLanguage;
     responseLanguage?: UserAiResponseLanguage;
     contextSizeChoice?: UserAiContextSizeChoice | string;
@@ -285,7 +327,8 @@ export function parseUserSettingsCallbackData(data: string | undefined): {
     return {
         userId,
         screen,
-        providerChoice: screen === "provider" ? value as UserAiProviderChoice | undefined : undefined,
+        value,
+        providerInstanceChoice: screen === "provider" ? (value === DEFAULT_AI_PROVIDER_CHOICE ? DEFAULT_AI_PROVIDER_CHOICE : Number(value)) as UserAiProviderInstanceChoice | undefined : undefined,
         interfaceLanguage: screen === "interfaceLanguage" ? value as UserInterfaceLanguage | undefined : undefined,
         responseLanguage: screen === "responseLanguage" ? value as UserAiResponseLanguage | undefined : undefined,
         contextSizeChoice: screen === "contextSize" ? value as UserAiContextSizeChoice | string | undefined : undefined,

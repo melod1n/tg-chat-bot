@@ -24,6 +24,7 @@ export class UserStore {
             langCode: u.language_code,
             interfaceLanguage: current?.interfaceLanguage,
             aiProvider: current?.aiProvider,
+            aiProviderInstanceId: current?.aiProviderInstanceId,
             aiResponseLanguage: current?.aiResponseLanguage,
             aiContextSize: current?.aiContextSize,
             aiVoiceMode: current?.aiVoiceMode,
@@ -46,7 +47,7 @@ export class UserStore {
 
     static async updateSettings(
         id: number,
-        settings: Partial<Pick<StoredUser, "interfaceLanguage" | "aiProvider" | "aiResponseLanguage" | "aiContextSize" | "aiVoiceMode" | "aiVoiceReactionMode" | "aiVoiceReplyMode" | "aiVoiceSpeedMode" | "aiImageOutputMode" | "aiChatOnlyMode" | "aiIgnoreVoiceMessages" | "aiIgnoreVideoMessages" | "aiVoiceLikeMediaBehavior" | "aiVideoMediaBehavior">>
+        settings: Partial<Pick<StoredUser, "interfaceLanguage" | "aiProvider" | "aiProviderInstanceId" | "aiResponseLanguage" | "aiContextSize" | "aiVoiceMode" | "aiVoiceReactionMode" | "aiVoiceReplyMode" | "aiVoiceSpeedMode" | "aiImageOutputMode" | "aiChatOnlyMode" | "aiIgnoreVoiceMessages" | "aiIgnoreVideoMessages" | "aiVoiceLikeMediaBehavior" | "aiVideoMediaBehavior">>
     ): Promise<StoredUser | null> {
         await userDao.updateSettings(id, settings);
         const user = await userDao.getById({id});

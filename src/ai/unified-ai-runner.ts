@@ -11,6 +11,7 @@ import {
     AI_VOICE_MODE_TRANSCRIPT,
     resolveAiContextSizeForUser,
     resolveAiImageOutputModeForUser,
+    resolveAiProviderInstanceRuntimeConfigForUser,
     resolveAiResponseLanguageForUser,
     resolveAiVoiceModeForUser,
     resolveAiVoiceReplyModeForUser,
@@ -28,6 +29,7 @@ import {AiRequestStore} from "../common/ai-request-store";
 import type {StoredAiRequestStatus} from "../model/stored-ai-request";
 import {recordAiRequestFinish, recordAiRequestStart} from "../common/ai-observability.js";
 import {botUser} from "../index";
+import {resolveAiRuntimeTarget} from "./ai-runtime-target";
 
 export type {ToolCallData} from "./unified-ai-runner.shared";
 export {snapshotModel, providerTargets, ollamaModelNames} from "./unified-ai-runner.shared";
@@ -107,6 +109,31 @@ async function executeUnifiedAiRequest(
 export async function runUnifiedAi(options: UnifiedRunOptions): Promise<void> {
     const startedAt = Date.now();
     const config = snapshotRuntimeConfig();
+    if (options.useUserProviderInstanceConfig !== false) {
+        const runtimeConfig = await resolveAiProviderInstanceRuntimeConfigForUser(options.msg.from?.id);
+        if (runtimeConfig) {
+            switch (options.provider) {
+                case AiProvider.OLLAMA:
+                    config.ollamaChatTarget = resolveAiRuntimeTarget(AiProvider.OLLAMA, "chat", undefined, runtimeConfig);
+                    config.ollamaToolRankerTarget = resolveAiRuntimeTarget(AiProvider.OLLAMA, "toolRank", undefined, runtimeConfig);
+                    config.ollamaToolTarget = resolveAiRuntimeTarget(AiProvider.OLLAMA, "tools", undefined, runtimeConfig);
+                    config.ollamaVisionTarget = resolveAiRuntimeTarget(AiProvider.OLLAMA, "vision", undefined, runtimeConfig);
+                    config.ollamaThinkingTarget = resolveAiRuntimeTarget(AiProvider.OLLAMA, "thinking", undefined, runtimeConfig);
+                    config.ollamaAudioTarget = resolveAiRuntimeTarget(AiProvider.OLLAMA, "audio", undefined, runtimeConfig);
+                    config.ollamaDocumentsTarget = resolveAiRuntimeTarget(AiProvider.OLLAMA, "documents", undefined, runtimeConfig);
+                    break;
+                case AiProvider.MISTRAL:
+                    config.mistralChatTarget = resolveAiRuntimeTarget(AiProvider.MISTRAL, "chat", undefined, runtimeConfig);
+                    config.mistralToolRankerTarget = resolveAiRuntimeTarget(AiProvider.MISTRAL, "toolRank", undefined, runtimeConfig);
+                    break;
+                case AiProvider.OPENAI:
+                    config.openAiChatTarget = resolveAiRuntimeTarget(AiProvider.OPENAI, "chat", undefined, runtimeConfig);
+                    config.openAiImageTarget = resolveAiRuntimeTarget(AiProvider.OPENAI, "outputImages", undefined, runtimeConfig);
+                    config.openAiToolRankerTarget = resolveAiRuntimeTarget(AiProvider.OPENAI, "toolRank", undefined, runtimeConfig);
+                    break;
+            }
+        }
+    }
     options.responseLanguage ??= await resolveAiResponseLanguageForUser(options.msg.from?.id);
     options.contextSize ??= await resolveAiContextSizeForUser(options.msg.from?.id);
     options.voiceMode ??= await resolveAiVoiceModeForUser(options.msg.from?.id);
@@ -187,6 +214,7 @@ export async function runUnifiedAi(options: UnifiedRunOptions): Promise<void> {
         options.isGuestMsg,
         imageOutputMode,
         botUser?.is_premium ?? false,
+        controller.signal,
     );
     cancel.onCancel = () => streamMessage.cancel(cancel.provider);
     const queueTarget = resolveAiRequestQueueTarget(options, config, requestedAttachmentKinds);

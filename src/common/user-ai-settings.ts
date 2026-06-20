@@ -2,7 +2,10 @@ import {Environment} from "./environment";
 import {UserStore} from "./user-store";
 import {AiProvider} from "../model/ai-provider";
 import type {StoredUser} from "../model/stored-user";
+import type {StoredAiProviderInstance} from "../model/stored-ai-provider-instance";
+import {DatabaseManager} from "../db/database-manager";
 import {resolveAiRuntimeTarget} from "../ai/ai-runtime-target";
+import type {AiProviderInstanceRuntimeConfig} from "../ai/ai-runtime-target";
 import {DEFAULT_LANGUAGE_CHOICE, Localization} from "./localization";
 import type {LanguageChoice} from "./localization";
 
@@ -26,6 +29,7 @@ export const AI_MEDIA_BEHAVIOR_PRIVATE_ANY = "private_any";
 export const AI_MEDIA_BEHAVIOR_CHAT_REPLY = "chat_reply";
 export const AI_MEDIA_BEHAVIOR_CHAT_ANY = "chat_any";
 export type UserAiProviderChoice = AiProvider | typeof DEFAULT_AI_PROVIDER_CHOICE;
+export type UserAiProviderInstanceChoice = number | typeof DEFAULT_AI_PROVIDER_CHOICE;
 export type UserAiContextSizeChoice = number | typeof DEFAULT_AI_CONTEXT_SIZE_CHOICE | typeof AI_CONTEXT_SIZE_MAX_CHOICE;
 export type UserAiVoiceMode = typeof AI_VOICE_MODE_EXECUTE | typeof AI_VOICE_MODE_TRANSCRIPT;
 export type UserAiImageOutputMode = typeof AI_IMAGE_OUTPUT_MODE_PHOTO | typeof AI_IMAGE_OUTPUT_MODE_DOCUMENT;
@@ -39,7 +43,9 @@ export type EffectiveUserAiSettings = {
     userId: number;
     tier: UserTier;
     providerChoice: UserAiProviderChoice;
+    providerInstanceChoice: UserAiProviderInstanceChoice;
     effectiveProvider: AiProvider;
+    effectiveProviderInstanceId?: number;
     interfaceLanguage: UserInterfaceLanguage;
     responseLanguage: UserAiResponseLanguage;
     contextSizeChoice: UserAiContextSizeChoice;
@@ -51,7 +57,9 @@ export type EffectiveUserAiSettings = {
     ignoreVideoMessages: boolean;
     voiceLikeMediaBehavior?: UserAiMediaBehavior;
     videoMediaBehavior?: UserAiMediaBehavior;
+    availableProviderInstances: StoredAiProviderInstance[];
     availableProviderChoices: UserAiProviderChoice[];
+    availableProviderInstanceChoices: UserAiProviderInstanceChoice[];
     availableContextSizeChoices: UserAiContextSizeChoice[];
     availableVoiceModes: UserAiVoiceMode[];
     availableImageOutputModes: UserAiImageOutputMode[];
@@ -71,6 +79,7 @@ const ADMIN_PROVIDERS: readonly AiProvider[] = [
 const USER_PROVIDERS: readonly AiProvider[] = [
     AiProvider.MISTRAL,
     AiProvider.OLLAMA,
+    AiProvider.OPENAI,
 ];
 
 export const DEFAULT_INTERFACE_LANGUAGE: UserInterfaceLanguage = DEFAULT_LANGUAGE_CHOICE;
@@ -122,6 +131,69 @@ function allowedProvidersForTier(tier: UserTier): readonly AiProvider[] {
         case "user":
             return USER_PROVIDERS;
     }
+}
+
+function parseProviderInstanceConfig(configJson: string | undefined): AiProviderInstanceRuntimeConfig | undefined {
+    if (!configJson) return undefined;
+
+    try {
+        const parsed = JSON.parse(configJson) as unknown;
+        if (!parsed || typeof parsed !== "object") return undefined;
+        const record = parsed as {targets?: AiProviderInstanceRuntimeConfig["targets"]};
+        if (!record.targets || typeof record.targets !== "object") return undefined;
+        return {targets: record.targets};
+    } catch {
+        return undefined;
+    }
+}
+
+function providerInstanceRuntimeConfig(instance: StoredAiProviderInstance): AiProviderInstanceRuntimeConfig | undefined {
+    return parseProviderInstanceConfig(instance.configJson);
+}
+
+function providerInstanceDisplayText(instance: StoredAiProviderInstance): string {
+    const status = instance.enabled ? "" : " (disabled)";
+    return `${instance.displayName} · ${instance.providerType.toLowerCase()} · #${instance.id}${status}`;
+}
+
+function providerInstanceChoiceLabel(instance: StoredAiProviderInstance): string {
+    return providerInstanceDisplayText(instance);
+}
+
+function providerInstanceChoiceFromId(id: number): UserAiProviderInstanceChoice {
+    return id;
+}
+
+function providerInstancesForTier(instances: StoredAiProviderInstance[], tier: UserTier): StoredAiProviderInstance[] {
+    const allowedProviders = new Set(allowedProvidersForTier(tier));
+    return instances.filter(instance => instance.enabled && allowedProviders.has(instance.providerType) && (instance.tiers.includes(tier) || (tier === "user" && instance.providerType === AiProvider.OPENAI)));
+}
+
+function defaultProviderInstanceForTier(instances: StoredAiProviderInstance[], tier: UserTier, provider?: AiProvider): StoredAiProviderInstance | null {
+    const filtered = providerInstancesForTier(instances, tier).filter(instance => !provider || instance.providerType === provider);
+    return filtered.find(instance => instance.isDefault) ?? filtered[0] ?? null;
+}
+
+function normalizeProviderInstanceChoice(value: string | number | undefined | null): UserAiProviderInstanceChoice | undefined {
+    if (value === undefined || value === null || value === "") return undefined;
+    if (value === DEFAULT_AI_PROVIDER_CHOICE) return DEFAULT_AI_PROVIDER_CHOICE;
+    const numeric = typeof value === "number" ? value : Number(value);
+    return Number.isSafeInteger(numeric) && numeric > 0 ? numeric : undefined;
+}
+
+async function getAllProviderInstances(): Promise<StoredAiProviderInstance[]> {
+    return DatabaseManager.getAllAiProviderInstances();
+}
+
+async function getAvailableProviderInstances(userId: number): Promise<StoredAiProviderInstance[]> {
+    const tier = getUserTier(userId);
+    const instances = await getAllProviderInstances();
+    return providerInstancesForTier(instances, tier);
+}
+
+export async function getAvailableAiProviderInstanceChoices(userId: number): Promise<UserAiProviderInstanceChoice[]> {
+    const instances = await getAvailableProviderInstances(userId);
+    return [DEFAULT_AI_PROVIDER_CHOICE, ...instances.map(instance => providerInstanceChoiceFromId(instance.id))];
 }
 
 export function isAiProviderConfigured(provider: AiProvider): boolean {
@@ -380,7 +452,14 @@ function shouldUpdateInterfaceLanguage(user: StoredUser | null, language: UserIn
 }
 
 function shouldUpdateProvider(user: StoredUser | null, choice: UserAiProviderChoice): boolean {
-    return !!user?.aiProvider && user.aiProvider !== choice;
+    return choice !== DEFAULT_AI_PROVIDER_CHOICE && user?.aiProvider !== choice;
+}
+
+function shouldUpdateProviderInstance(user: StoredUser | null, choice: UserAiProviderInstanceChoice): boolean {
+    if (!user) return false;
+    const current = user.aiProviderInstanceId ?? undefined;
+    const next = choice === DEFAULT_AI_PROVIDER_CHOICE ? undefined : choice;
+    return current !== next;
 }
 
 function shouldUpdateLanguage(user: StoredUser | null, language: UserAiResponseLanguage): boolean {
@@ -405,12 +484,20 @@ function shouldUpdateChatOnlyMode(user: StoredUser | null, value: boolean): bool
     return user?.aiChatOnlyMode !== undefined && user.aiChatOnlyMode !== value;
 }
 
+function shouldUpdateVoiceLikeMediaBehavior(user: StoredUser | null, value: UserAiMediaBehavior): boolean {
+    return user?.aiVoiceLikeMediaBehavior !== value;
+}
+
+function shouldUpdateVideoMediaBehavior(user: StoredUser | null, value: UserAiMediaBehavior): boolean {
+    return user?.aiVideoMediaBehavior !== value;
+}
+
 function shouldUpdateIgnoreVoiceMessages(user: StoredUser | null, value: boolean): boolean {
-    return user?.aiIgnoreVoiceMessages !== undefined && user.aiIgnoreVoiceMessages !== value;
+    return user?.aiIgnoreVoiceMessages !== value;
 }
 
 function shouldUpdateIgnoreVideoMessages(user: StoredUser | null, value: boolean): boolean {
-    return user?.aiIgnoreVideoMessages !== undefined && user.aiIgnoreVideoMessages !== value;
+    return user?.aiIgnoreVideoMessages !== value;
 }
 
 function resolveStoredMediaBehavior(value: string | undefined, legacyIgnore: boolean | undefined): UserAiMediaBehavior | undefined {
@@ -426,23 +513,41 @@ function contextSizeChoiceToStored(choice: UserAiContextSizeChoice): number | un
 
 export async function ensureValidUserAiSettings(userId: number): Promise<EffectiveUserAiSettings> {
     const user = await UserStore.get(userId);
-    const availableProviderChoices = getAvailableAiProviderChoices(userId);
+    const tier = getUserTier(userId);
+    const allInstances = await getAllProviderInstances();
+    const availableInstances = providerInstancesForTier(allInstances, tier);
+    const availableProviderInstanceChoices: UserAiProviderInstanceChoice[] = [DEFAULT_AI_PROVIDER_CHOICE, ...availableInstances.map(instance => providerInstanceChoiceFromId(instance.id))];
+    const availableProviderChoices: UserAiProviderChoice[] = [DEFAULT_AI_PROVIDER_CHOICE, ...Array.from(new Set(availableInstances.map(instance => instance.providerType))) as AiProvider[]];
     let availableContextSizeChoices = getUserAiContextSizeChoices();
     const availableVoiceModes = getUserAiVoiceModes();
-    let providerChoice = normalizeAiProviderChoice(user?.aiProvider) ?? DEFAULT_AI_PROVIDER_CHOICE;
+    const legacyProviderChoice = normalizeAiProviderChoice(user?.aiProvider) ?? DEFAULT_AI_PROVIDER_CHOICE;
+    const requestedProviderInstanceChoice = normalizeProviderInstanceChoice(user?.aiProviderInstanceId ?? null) ?? DEFAULT_AI_PROVIDER_CHOICE;
+    const requestedProviderInstance = requestedProviderInstanceChoice === DEFAULT_AI_PROVIDER_CHOICE
+        ? null
+        : availableInstances.find(instance => instance.id === requestedProviderInstanceChoice) ?? null;
+    const legacyProviderInstance = legacyProviderChoice === DEFAULT_AI_PROVIDER_CHOICE
+        ? null
+        : defaultProviderInstanceForTier(allInstances, tier, legacyProviderChoice) ?? null;
+    const selectedProviderInstance = requestedProviderInstance ?? legacyProviderInstance ?? defaultProviderInstanceForTier(allInstances, tier) ?? null;
+    let providerInstanceChoice = selectedProviderInstance ? providerInstanceChoiceFromId(selectedProviderInstance.id) : DEFAULT_AI_PROVIDER_CHOICE;
+    let providerChoice = selectedProviderInstance?.providerType ?? legacyProviderChoice;
     let interfaceLanguage = normalizeInterfaceLanguage(user?.interfaceLanguage) ?? DEFAULT_INTERFACE_LANGUAGE;
     let responseLanguage = normalizeAiResponseLanguage(user?.aiResponseLanguage) ?? DEFAULT_AI_RESPONSE_LANGUAGE;
     let contextSizeChoice = normalizeAiContextSizeChoice(user?.aiContextSize) ?? DEFAULT_AI_CONTEXT_SIZE_CHOICE;
     let voiceMode = normalizeAiVoiceMode(user?.aiVoiceMode) ?? DEFAULT_AI_VOICE_MODE;
     let imageOutputMode = normalizeAiImageOutputMode(user?.aiImageOutputMode) ?? DEFAULT_AI_IMAGE_OUTPUT_MODE;
     let chatOnlyMode = user?.aiChatOnlyMode ?? false;
-    let ignoreVoiceMessages = user?.aiIgnoreVoiceMessages ?? false;
-    let ignoreVideoMessages = user?.aiIgnoreVideoMessages ?? false;
-    let voiceLikeMediaBehavior = resolveStoredMediaBehavior(user?.aiVoiceLikeMediaBehavior, ignoreVoiceMessages);
-    let videoMediaBehavior = resolveStoredMediaBehavior(user?.aiVideoMediaBehavior, ignoreVideoMessages);
+    const ignoreVoiceMessages = true;
+    const ignoreVideoMessages = true;
+    const voiceLikeMediaBehavior = AI_MEDIA_BEHAVIOR_IGNORE;
+    const videoMediaBehavior = AI_MEDIA_BEHAVIOR_IGNORE;
 
     if (!availableProviderChoices.includes(providerChoice)) {
-        providerChoice = availableProviderChoices[0] ?? DEFAULT_AI_PROVIDER_CHOICE;
+        providerChoice = availableProviderChoices[1] ?? DEFAULT_AI_PROVIDER_CHOICE;
+    }
+
+    if (!availableProviderInstanceChoices.includes(providerInstanceChoice)) {
+        providerInstanceChoice = availableProviderInstanceChoices[1] ?? DEFAULT_AI_PROVIDER_CHOICE;
     }
 
     if (!Localization.isKnownLanguageChoice(interfaceLanguage)) {
@@ -477,23 +582,29 @@ export async function ensureValidUserAiSettings(userId: number): Promise<Effecti
 
     if (
         shouldUpdateProvider(user, providerChoice)
+        || shouldUpdateProviderInstance(user, providerInstanceChoice)
         || shouldUpdateInterfaceLanguage(user, interfaceLanguage)
         || shouldUpdateLanguage(user, responseLanguage)
         || shouldUpdateContextSize(user, contextSizeChoice)
         || shouldUpdateVoiceMode(user, voiceMode)
         || shouldUpdateImageOutputMode(user, imageOutputMode)
         || shouldUpdateChatOnlyMode(user, chatOnlyMode)
+        || shouldUpdateVoiceLikeMediaBehavior(user, voiceLikeMediaBehavior)
+        || shouldUpdateVideoMediaBehavior(user, videoMediaBehavior)
         || shouldUpdateIgnoreVoiceMessages(user, ignoreVoiceMessages)
         || shouldUpdateIgnoreVideoMessages(user, ignoreVideoMessages)
     ) {
         await UserStore.updateSettings(userId, {
             interfaceLanguage,
             aiProvider: providerChoice,
+            aiProviderInstanceId: providerInstanceChoice === DEFAULT_AI_PROVIDER_CHOICE ? undefined : providerInstanceChoice,
             aiResponseLanguage: responseLanguage,
             aiContextSize: contextSizeChoiceToStored(contextSizeChoice),
             aiVoiceMode: voiceMode,
             aiImageOutputMode: imageOutputMode,
             aiChatOnlyMode: chatOnlyMode,
+            aiVoiceLikeMediaBehavior: voiceLikeMediaBehavior,
+            aiVideoMediaBehavior: videoMediaBehavior,
             aiIgnoreVoiceMessages: ignoreVoiceMessages,
             aiIgnoreVideoMessages: ignoreVideoMessages,
         });
@@ -501,9 +612,11 @@ export async function ensureValidUserAiSettings(userId: number): Promise<Effecti
 
     return {
         userId,
-        tier: getUserTier(userId),
+        tier,
         providerChoice,
-        effectiveProvider: providerChoice === DEFAULT_AI_PROVIDER_CHOICE ? Environment.DEFAULT_AI_PROVIDER : providerChoice,
+        providerInstanceChoice,
+        effectiveProvider: selectedProviderInstance?.providerType ?? (providerChoice === DEFAULT_AI_PROVIDER_CHOICE ? Environment.DEFAULT_AI_PROVIDER : providerChoice),
+        effectiveProviderInstanceId: selectedProviderInstance?.id,
         interfaceLanguage,
         responseLanguage,
         contextSizeChoice,
@@ -515,16 +628,40 @@ export async function ensureValidUserAiSettings(userId: number): Promise<Effecti
         ignoreVideoMessages,
         voiceLikeMediaBehavior,
         videoMediaBehavior,
+        availableProviderInstances: availableInstances,
         availableProviderChoices,
+        availableProviderInstanceChoices,
         availableContextSizeChoices,
         availableVoiceModes,
         availableImageOutputModes: getUserAiImageOutputModes(),
     };
 }
-
 export async function resolveEffectiveAiProviderForUser(userId: number | undefined): Promise<AiProvider> {
     if (!userId) return Environment.DEFAULT_AI_PROVIDER;
     return (await ensureValidUserAiSettings(userId)).effectiveProvider;
+}
+
+export async function resolveEffectiveAiProviderInstanceForUser(userId: number | undefined): Promise<StoredAiProviderInstance | null> {
+    if (!userId) return null;
+    const settings = await ensureValidUserAiSettings(userId);
+    if (!settings.effectiveProviderInstanceId) return null;
+    return DatabaseManager.getAiProviderInstanceById(settings.effectiveProviderInstanceId);
+}
+
+export async function resolveAiProviderInstanceRuntimeConfigForUser(userId: number | undefined): Promise<AiProviderInstanceRuntimeConfig | undefined> {
+    const instance = await resolveEffectiveAiProviderInstanceForUser(userId);
+    return instance ? parseProviderInstanceConfig(instance.configJson) : undefined;
+}
+
+export async function resolveAiProviderInstanceRuntimeConfigForProvider(userId: number | undefined, provider: AiProvider): Promise<AiProviderInstanceRuntimeConfig | undefined> {
+    if (!userId) return undefined;
+
+    const settings = await ensureValidUserAiSettings(userId);
+    const instance = settings.availableProviderInstances.find(item => item.providerType === provider && item.id === settings.effectiveProviderInstanceId)
+        ?? settings.availableProviderInstances.find(item => item.providerType === provider && item.isDefault)
+        ?? settings.availableProviderInstances.find(item => item.providerType === provider);
+
+    return instance ? parseProviderInstanceConfig(instance.configJson) : undefined;
 }
 
 export async function resolveAiResponseLanguageForUser(userId: number | undefined): Promise<UserAiResponseLanguage> {
@@ -622,17 +759,20 @@ export async function resolveInterfaceLocaleForUser(
 
 export async function setUserAiProviderChoice(
     userId: number,
-    choice: UserAiProviderChoice,
+    choice: UserAiProviderInstanceChoice,
 ): Promise<{ ok: boolean; settings: EffectiveUserAiSettings }> {
     const settings = await ensureValidUserAiSettings(userId);
 
-    if (!settings.availableProviderChoices.includes(choice)) {
+    if (!settings.availableProviderInstanceChoices.includes(choice)) {
         return {ok: false, settings};
     }
 
+    const instance = choice === DEFAULT_AI_PROVIDER_CHOICE ? null : await DatabaseManager.getAiProviderInstanceById(choice);
+
     await UserStore.updateSettings(userId, {
         interfaceLanguage: settings.interfaceLanguage,
-        aiProvider: choice,
+        aiProvider: instance?.providerType,
+        aiProviderInstanceId: instance?.id,
         aiResponseLanguage: settings.responseLanguage,
     });
 
@@ -746,7 +886,6 @@ export async function setUserAiResponseLanguage(
 
     await UserStore.updateSettings(userId, {
         interfaceLanguage: settings.interfaceLanguage,
-        aiProvider: settings.providerChoice,
         aiResponseLanguage: language,
     });
 
@@ -765,7 +904,6 @@ export async function setUserInterfaceLanguage(
 
     await UserStore.updateSettings(userId, {
         interfaceLanguage: language,
-        aiProvider: settings.providerChoice,
         aiResponseLanguage: settings.responseLanguage,
     });
 

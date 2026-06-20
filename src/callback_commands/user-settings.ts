@@ -7,12 +7,11 @@ import {
     ensureValidUserAiSettings,
     normalizeAiContextSizeChoice,
     normalizeAiImageOutputMode,
-    normalizeAiProviderChoice,
     normalizeAiResponseLanguage,
     normalizeAiVoiceMode,
     normalizeInterfaceLanguage,
-    setUserAiChatOnlyMode,
     resolveInterfaceLocaleForUser,
+    setUserAiChatOnlyMode,
     setUserAiContextSizeChoice,
     setUserAiImageOutputMode,
     setUserAiProviderChoice,
@@ -21,14 +20,136 @@ import {
     setUserAiVoiceLikeMediaBehavior,
     setUserAiVoiceMode,
     setUserInterfaceLanguage,
+    type UserTier,
 } from "../common/user-ai-settings";
 import {buildUserSettingsKeyboard, formatUserSettingsText, parseUserSettingsCallbackData, USER_SETTINGS_CALLBACK_PREFIX} from "../common/user-settings-view";
 import type {UserSettingsScreen} from "../common/user-settings-view";
-import {editMessageText, ignoreIfNotChanged, logError} from "../util/utils";
+import {
+    buildProviderInstanceAdminPromptText,
+    buildProviderInstanceDeleteKeyboard,
+    buildProviderInstanceDetailKeyboard,
+    buildProviderInstanceTiersKeyboard,
+    buildProviderInstanceTypeKeyboard,
+    buildProviderInstancesListKeyboard,
+    formatProviderInstanceDetailText,
+    formatProviderInstancesListText,
+    normalizeProviderInstanceAdminPromptValue,
+    normalizeProviderInstanceType,
+    parseProviderInstanceAdminPromptText,
+} from "../common/provider-instance-admin";
+import {DatabaseManager} from "../db/database-manager";
+import {editMessageText, ignoreIfNotChanged, logError, replyToMessage} from "../util/utils";
 import {Environment} from "../common/environment";
 import {Localization} from "../common/localization";
 import {bot} from "../index";
 import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
+
+function isProviderAdmin(userId: number): boolean {
+    return userId === Environment.CREATOR_ID || Environment.ADMIN_IDS.has(userId);
+}
+
+function parseAdminValue(value: string | undefined): {providerInstanceId: number; extra?: string} | null {
+    if (!value) return null;
+    const [idValue, extra] = value.split(":");
+    const providerInstanceId = Number(idValue);
+    if (!Number.isSafeInteger(providerInstanceId) || providerInstanceId <= 0) return null;
+    return {providerInstanceId, extra};
+}
+
+async function renderProviderAdminList(message: CallbackQuery["message"], userId: number): Promise<void> {
+    if (!message) return;
+
+    const instances = await DatabaseManager.getAllAiProviderInstances();
+    await editMessageText({
+        chat_id: message.chat.id,
+        message_id: message.message_id,
+        text: formatProviderInstancesListText(instances),
+        reply_markup: buildProviderInstancesListKeyboard(userId, instances),
+    }).catch(ignoreIfNotChanged).catch(logError);
+}
+
+async function renderProviderAdminDetail(message: CallbackQuery["message"], userId: number, providerInstanceId: number): Promise<void> {
+    if (!message) return;
+
+    const instance = await DatabaseManager.getAiProviderInstanceById(providerInstanceId);
+    if (!instance) {
+        await renderProviderAdminList(message, userId);
+        return;
+    }
+
+    await editMessageText({
+        chat_id: message.chat.id,
+        message_id: message.message_id,
+        text: formatProviderInstanceDetailText(instance),
+        reply_markup: buildProviderInstanceDetailKeyboard(userId, instance),
+    }).catch(ignoreIfNotChanged).catch(logError);
+}
+
+async function renderProviderTypeSelection(message: CallbackQuery["message"], userId: number, providerInstanceId: number): Promise<void> {
+    if (!message) return;
+
+    const instance = await DatabaseManager.getAiProviderInstanceById(providerInstanceId);
+    if (!instance) {
+        await renderProviderAdminList(message, userId);
+        return;
+    }
+
+    await editMessageText({
+        chat_id: message.chat.id,
+        message_id: message.message_id,
+        text: formatProviderInstanceDetailText(instance),
+        reply_markup: buildProviderInstanceTypeKeyboard(userId, instance),
+    }).catch(ignoreIfNotChanged).catch(logError);
+}
+
+async function renderProviderTiersSelection(message: CallbackQuery["message"], userId: number, providerInstanceId: number): Promise<void> {
+    if (!message) return;
+
+    const instance = await DatabaseManager.getAiProviderInstanceById(providerInstanceId);
+    if (!instance) {
+        await renderProviderAdminList(message, userId);
+        return;
+    }
+
+    await editMessageText({
+        chat_id: message.chat.id,
+        message_id: message.message_id,
+        text: formatProviderInstanceDetailText(instance),
+        reply_markup: buildProviderInstanceTiersKeyboard(userId, instance),
+    }).catch(ignoreIfNotChanged).catch(logError);
+}
+
+async function renderProviderDeleteConfirm(message: CallbackQuery["message"], userId: number, providerInstanceId: number): Promise<void> {
+    if (!message) return;
+
+    const instance = await DatabaseManager.getAiProviderInstanceById(providerInstanceId);
+    if (!instance) {
+        await renderProviderAdminList(message, userId);
+        return;
+    }
+
+    await editMessageText({
+        chat_id: message.chat.id,
+        message_id: message.message_id,
+        text: `Delete provider instance #${instance.id}?\n\n${formatProviderInstanceDetailText(instance)}`,
+        reply_markup: buildProviderInstanceDeleteKeyboard(userId, instance),
+    }).catch(ignoreIfNotChanged).catch(logError);
+}
+
+async function sendProviderAdminPrompt(message: CallbackQuery["message"], userId: number, providerInstanceId: number, field: Parameters<typeof buildProviderInstanceAdminPromptText>[1]): Promise<void> {
+    if (!message) return;
+
+    const instance = await DatabaseManager.getAiProviderInstanceById(providerInstanceId);
+    if (!instance) {
+        await renderProviderAdminList(message, userId);
+        return;
+    }
+
+    await replyToMessage({
+        message,
+        text: buildProviderInstanceAdminPromptText(instance, field),
+    }).catch(logError);
+}
 
 export class UserSettingsCallback extends CallbackCommand {
     override data = USER_SETTINGS_CALLBACK_PREFIX;
@@ -57,13 +178,135 @@ export class UserSettingsCallback extends CallbackCommand {
             return;
         }
 
-        if (parsed.screen === "provider" && parsed.providerChoice) {
-            const choice = normalizeAiProviderChoice(parsed.providerChoice);
-            if (choice) {
-                const result = await setUserAiProviderChoice(query.from.id, choice);
-                settings = result.settings;
-            }
+        if (parsed.screen === "providers") {
+            if (!isProviderAdmin(query.from.id)) return;
+            await renderProviderAdminList(message, query.from.id);
+            return;
+        }
+
+        if (parsed.screen === "providerCreate") {
+            if (!isProviderAdmin(query.from.id)) return;
+            const created = await DatabaseManager.createAiProviderInstance({});
+            await renderProviderAdminDetail(message, query.from.id, created.id);
+            return;
+        }
+
+        if (parsed.screen === "provider" && parsed.providerInstanceChoice !== undefined) {
+            const result = await setUserAiProviderChoice(query.from.id, parsed.providerInstanceChoice);
+            settings = result.settings;
             screen = "provider";
+        }
+
+        if (parsed.screen === "providerDetail" && parsed.value) {
+            if (!isProviderAdmin(query.from.id)) return;
+            const providerInstanceId = Number(parsed.value);
+            if (Number.isSafeInteger(providerInstanceId) && providerInstanceId > 0) {
+                await renderProviderAdminDetail(message, query.from.id, providerInstanceId);
+            }
+            return;
+        }
+
+        if (parsed.screen === "providerType" && parsed.value) {
+            if (!isProviderAdmin(query.from.id)) return;
+            const parsedValue = parseAdminValue(parsed.value);
+            if (!parsedValue) return;
+
+            if (parsedValue.extra) {
+                const providerType = normalizeProviderInstanceType(parsedValue.extra);
+                if (providerType) {
+                    const updated = await DatabaseManager.updateAiProviderInstance(parsedValue.providerInstanceId, {providerType});
+                    if (updated) {
+                        await renderProviderAdminDetail(message, query.from.id, updated.id);
+                    }
+                }
+            } else {
+                await renderProviderTypeSelection(message, query.from.id, parsedValue.providerInstanceId);
+            }
+            return;
+        }
+
+        if (parsed.screen === "providerEnabled" && parsed.value) {
+            if (!isProviderAdmin(query.from.id)) return;
+            const providerInstanceId = Number(parsed.value);
+            const current = await DatabaseManager.getAiProviderInstanceById(providerInstanceId);
+            if (current) {
+                await DatabaseManager.updateAiProviderInstance(providerInstanceId, {enabled: !current.enabled});
+                await renderProviderAdminDetail(message, query.from.id, providerInstanceId);
+            }
+            return;
+        }
+
+        if (parsed.screen === "providerSortOrder" && parsed.value) {
+            if (!isProviderAdmin(query.from.id)) return;
+            await sendProviderAdminPrompt(message, query.from.id, Number(parsed.value), "sortOrder");
+            return;
+        }
+
+        if (parsed.screen === "providerDefault" && parsed.value) {
+            if (!isProviderAdmin(query.from.id)) return;
+            const providerInstanceId = Number(parsed.value);
+            const current = await DatabaseManager.getAiProviderInstanceById(providerInstanceId);
+            if (current) {
+                await DatabaseManager.updateAiProviderInstance(providerInstanceId, {isDefault: !current.isDefault});
+                await renderProviderAdminDetail(message, query.from.id, providerInstanceId);
+            }
+            return;
+        }
+
+        if (parsed.screen === "providerDisplayName" && parsed.value) {
+            if (!isProviderAdmin(query.from.id)) return;
+            await sendProviderAdminPrompt(message, query.from.id, Number(parsed.value), "displayName");
+            return;
+        }
+
+        if (parsed.screen === "providerLegacyKey" && parsed.value) {
+            if (!isProviderAdmin(query.from.id)) return;
+            await sendProviderAdminPrompt(message, query.from.id, Number(parsed.value), "legacyKey");
+            return;
+        }
+
+        if (parsed.screen === "providerConfigJson" && parsed.value) {
+            if (!isProviderAdmin(query.from.id)) return;
+            await sendProviderAdminPrompt(message, query.from.id, Number(parsed.value), "configJson");
+            return;
+        }
+
+        if (parsed.screen === "providerTiers" && parsed.value) {
+            if (!isProviderAdmin(query.from.id)) return;
+            const parsedValue = parseAdminValue(parsed.value);
+            if (!parsedValue) return;
+
+            if (parsedValue.extra) {
+                if (parsedValue.extra !== "creator" && parsedValue.extra !== "admin" && parsedValue.extra !== "user") {
+                    return;
+                }
+                const current = await DatabaseManager.getAiProviderInstanceById(parsedValue.providerInstanceId);
+                if (current) {
+                    const nextTiers: UserTier[] = current.tiers.includes(parsedValue.extra as UserTier)
+                        ? current.tiers.filter(tier => tier !== parsedValue.extra)
+                        : [...current.tiers, parsedValue.extra as UserTier];
+                    await DatabaseManager.updateAiProviderInstance(parsedValue.providerInstanceId, {tiers: nextTiers});
+                    await renderProviderTiersSelection(message, query.from.id, parsedValue.providerInstanceId);
+                }
+            } else {
+                await renderProviderTiersSelection(message, query.from.id, parsedValue.providerInstanceId);
+            }
+            return;
+        }
+
+        if (parsed.screen === "providerDelete" && parsed.value) {
+            if (!isProviderAdmin(query.from.id)) return;
+            const providerInstanceId = Number(parsed.value);
+            await renderProviderDeleteConfirm(message, query.from.id, providerInstanceId);
+            return;
+        }
+
+        if (parsed.screen === "providerDeleteConfirm" && parsed.value) {
+            if (!isProviderAdmin(query.from.id)) return;
+            const providerInstanceId = Number(parsed.value);
+            await DatabaseManager.deleteAiProviderInstance(providerInstanceId);
+            await renderProviderAdminList(message, query.from.id);
+            return;
         }
 
         if (parsed.screen === "interfaceLanguage" && parsed.interfaceLanguage) {

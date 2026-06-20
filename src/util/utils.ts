@@ -48,6 +48,13 @@ import {
     resolveAiVoiceLikeMediaBehaviorForUser,
     resolveAiVideoMediaBehaviorForUser,
 } from "../common/user-ai-settings.js";
+import {
+    buildProviderInstanceDetailKeyboard,
+    formatProviderInstanceDetailText,
+    normalizeProviderInstanceAdminPromptValue,
+    parseProviderInstanceAdminPromptText,
+} from "../common/provider-instance-admin.js";
+import {DatabaseManager} from "../db/database-manager.js";
 import {Localization} from "../common/localization.js";
 import {createOllamaClient, resolveAiRuntimeTarget} from "../ai/ai-runtime-target.js";
 import {RandomUtils} from "./random-utils.js";
@@ -1498,6 +1505,67 @@ export async function processGuestMessage(msg: Message): Promise<void> {
     messageLogger.debug("guest_message.received", {message: msg});
 }
 
+async function processProviderInstanceAdminReply(msg: Message): Promise<boolean> {
+    const fromId = msg.from?.id;
+    if (!fromId || !msg.reply_to_message?.text) return false;
+    if (fromId !== Environment.CREATOR_ID && !Environment.ADMIN_IDS.has(fromId)) return false;
+
+    const prompt = parseProviderInstanceAdminPromptText(msg.reply_to_message.text);
+    if (!prompt) return false;
+
+    const promptMessage = await MessageStore.get(msg.chat.id, msg.reply_to_message.message_id).catch(() => null);
+    if (!promptMessage?.replyToMessageId) return false;
+
+    const instance = await DatabaseManager.getAiProviderInstanceById(prompt.providerInstanceId);
+    if (!instance) return true;
+
+    const rawValue = (msg.text ?? msg.caption ?? "").trim();
+    const normalized = normalizeProviderInstanceAdminPromptValue(prompt.field, rawValue);
+
+    if (normalized === undefined) {
+        await replyToMessage({message: msg, text: "Invalid value."}).catch(logError);
+        return true;
+    }
+
+    if (prompt.field === "configJson") {
+        try {
+            JSON.parse(String(normalized));
+        } catch {
+            await replyToMessage({message: msg, text: "Invalid JSON."}).catch(logError);
+            return true;
+        }
+    }
+
+    const update: Parameters<typeof DatabaseManager.updateAiProviderInstance>[1] = {};
+    switch (prompt.field) {
+        case "displayName":
+            update.displayName = String(normalized);
+            break;
+        case "sortOrder":
+            update.sortOrder = Number(normalized);
+            break;
+        case "legacyKey":
+            update.legacyKey = normalized === null ? null : String(normalized);
+            break;
+        case "configJson":
+            update.configJson = String(normalized);
+            break;
+    }
+
+    const updated = await DatabaseManager.updateAiProviderInstance(prompt.providerInstanceId, update);
+    if (!updated) return true;
+
+    const locale = await resolveInterfaceLocaleForUser(fromId, msg.from?.language_code);
+    await Localization.runWithLocale(locale, () => editMessageText({
+        chat_id: msg.chat.id,
+        message_id: promptMessage.replyToMessageId!,
+        text: formatProviderInstanceDetailText(updated),
+        reply_markup: buildProviderInstanceDetailKeyboard(fromId, updated),
+    })).catch(ignoreIfNotChanged).catch(logError);
+
+    return true;
+}
+
 export async function processNewMessage(msg: Message, isGuest?: boolean): Promise<void> {
     messageLogger.debug(isGuest ? "guest_message.received" : "message.received", {message: msg});
 
@@ -1616,6 +1684,10 @@ export async function processNewMessage(msg: Message, isGuest?: boolean): Promis
                 messageId: msg.message_id,
                 command: cmd?.title
             });
+            return;
+        }
+
+        if (await processProviderInstanceAdminReply(msg)) {
             return;
         }
 

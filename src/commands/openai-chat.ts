@@ -24,6 +24,7 @@ export class OpenAIChat extends ChatCommand {
             stream: true,
             think: true,
             synthesizeSpeechResponse: command.endsWith("-voice"),
+            useUserProviderInstanceConfig: false,
         });
     }
 }

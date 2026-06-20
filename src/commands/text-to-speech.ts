@@ -6,6 +6,7 @@ import {
     sendSynthesizedSpeech,
     synthesizeSpeech,
 } from "../ai/text-to-speech";
+import {resolveAiProviderInstanceRuntimeConfigForProvider} from "../common/user-ai-settings";
 import {logError, replyToMessage} from "../util/utils";
 import {Environment} from "../common/environment";
 
@@ -37,7 +38,10 @@ export class TextToSpeech extends Command {
 
         try {
             const resolved = await resolveTextToSpeechProviderForUser(msg.from.id, explicitProvider);
-            const speech = await synthesizeSpeech({provider: resolved.provider, text});
+            const runtimeConfig = !explicitProvider || explicitProvider === resolved.provider
+                ? await resolveAiProviderInstanceRuntimeConfigForProvider(msg.from.id, resolved.provider)
+                : undefined;
+            const speech = await synthesizeSpeech({provider: resolved.provider, text, runtimeConfig});
             await sendSynthesizedSpeech(msg, speech);
         } catch (e) {
             logError(e instanceof Error ? e : String(e));

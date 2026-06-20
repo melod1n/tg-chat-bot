@@ -13,12 +13,16 @@ import {Environment} from "../common/environment";
 import {appLogger} from "../logging/logger";
 import {logError} from "../util/utils";
 import type {BoundaryValue} from "../common/boundary-types";
-import type {AiRequestDbRow, ArtifactDbRow, AttachmentDbRow, MessageDbRow, RequestAuditDbRow, UserDbRow} from "./db-types";
+import type {AiProviderInstanceDbRow, AiProviderInstanceTierDbRow, AiRequestDbRow, ArtifactDbRow, AttachmentDbRow, MessageDbRow, RequestAuditDbRow, UserDbRow} from "./db-types";
 import type {StoredAttachment} from "../model/stored-attachment";
 import type {StoredMessage} from "../model/stored-message";
 import type {StoredUser} from "../model/stored-user";
+import type {StoredAiProviderInstance} from "../model/stored-ai-provider-instance";
 import {createStoredImageAttachment, uniqueStoredAttachments} from "../common/stored-attachment-utils";
 import type {StoredAiRequest} from "../model/stored-ai-request";
+import {AiProvider} from "../model/ai-provider";
+import {resolveAiRuntimeTarget} from "../ai/ai-runtime-target";
+import type {AiRuntimePurpose} from "../ai/ai-runtime-target";
 
 export type DatabaseKind = "sqlite" | "postgres";
 
@@ -58,6 +62,7 @@ export type DatabaseBackupPayload = {
         kind: DatabaseKind;
         summary: string;
     };
+    aiProviderInstances?: StoredAiProviderInstance[];
     users: StoredUser[];
     messages: StoredMessage[];
     attachments?: AttachmentDbRow[];
@@ -66,7 +71,7 @@ export type DatabaseBackupPayload = {
     aiRequests?: StoredAiRequest[];
 };
 
-export type UserSettingsUpdate = Partial<Pick<UserDbRow, "interfaceLanguage" | "aiProvider" | "aiResponseLanguage" | "aiContextSize" | "aiVoiceMode" | "aiVoiceReactionMode" | "aiVoiceReplyMode" | "aiVoiceSpeedMode" | "aiImageOutputMode" | "aiVoiceLikeMediaBehavior" | "aiVideoMediaBehavior">>;
+export type UserSettingsUpdate = Partial<Pick<UserDbRow, "interfaceLanguage" | "aiProvider" | "aiProviderInstanceId" | "aiResponseLanguage" | "aiContextSize" | "aiVoiceMode" | "aiVoiceReactionMode" | "aiVoiceReplyMode" | "aiVoiceSpeedMode" | "aiImageOutputMode" | "aiVoiceLikeMediaBehavior" | "aiVideoMediaBehavior">>;
 
 const USER_COLUMNS: readonly string[] = [
     "id",
@@ -78,6 +83,7 @@ const USER_COLUMNS: readonly string[] = [
     "langCode",
     "interfaceLanguage",
     "aiProvider",
+    "aiProviderInstanceId",
     "aiResponseLanguage",
     "aiContextSize",
     "aiVoiceMode",
@@ -166,11 +172,40 @@ const AI_REQUEST_COLUMNS: readonly string[] = [
     "error",
 ];
 
-const SCHEMA_VERSION = 10;
+const AI_PROVIDER_INSTANCE_COLUMNS: readonly string[] = [
+    "id",
+    "providerType",
+    "displayName",
+    "enabled",
+    "sortOrder",
+    "isDefault",
+    "legacyKey",
+    "configJson",
+    "createdAt",
+    "updatedAt",
+];
+
+const AI_PROVIDER_INSTANCE_TIER_COLUMNS: readonly string[] = [
+    "providerInstanceId",
+    "tier",
+];
+
+const SCHEMA_VERSION = 11;
 const SCHEMA_META_KEY = "database_schema_version";
 const SQLITE_BIND_VARIABLE_BUDGET = 900;
 
 type LegacyMessageDbRow = MessageDbRow & { photoMaxSizeFilePath: string | null };
+
+type ProviderInstanceTargetConfig = {
+    model?: string;
+    baseUrl?: string;
+    apiKey?: string;
+    systemPromptAdditions?: string | null;
+};
+
+type ProviderInstanceConfigJson = {
+    targets: Partial<Record<AiRuntimePurpose, ProviderInstanceTargetConfig>>;
+};
 
 export class DatabaseManager {
     private static readonly logger = appLogger.child("database");
@@ -299,6 +334,7 @@ export class DatabaseManager {
             && payload.schemaVersion !== 8
             && payload.schemaVersion !== 9
             && payload.schemaVersion !== 10
+            && payload.schemaVersion !== 11
         ) {
             throw new Error(`Unsupported backup schema version: ${payload.schemaVersion}`);
         }
@@ -307,6 +343,9 @@ export class DatabaseManager {
             throw new Error("Invalid backup payload structure");
         }
 
+        const providerInstances = Array.isArray(payload.aiProviderInstances) && payload.aiProviderInstances.length
+            ? payload.aiProviderInstances.map(DatabaseManager.normalizeImportedProviderInstance)
+            : DatabaseManager.seedAiProviderInstances();
         const users = payload.users.map(DatabaseManager.normalizeImportedUser);
         const messages = payload.messages.map(DatabaseManager.normalizeImportedMessage);
         const attachments = Array.isArray(payload.attachments) ? payload.attachments.map(DatabaseManager.normalizeImportedAttachment) : [];
@@ -320,8 +359,19 @@ export class DatabaseManager {
             await tx.execute("DELETE FROM \"artifacts\"");
             await tx.execute("DELETE FROM \"attachments\"");
             await tx.execute("DELETE FROM \"ai_requests\"");
+            await tx.execute("DELETE FROM \"ai_provider_instance_tiers\"");
+            await tx.execute("DELETE FROM \"ai_provider_instances\"");
             await tx.execute("DELETE FROM \"messages\"");
             await tx.execute("DELETE FROM \"users\"");
+
+            if (providerInstances.length) {
+                const providerInstanceRows = providerInstances.map(({tiers, ...row}) => row as Omit<StoredAiProviderInstance, "tiers">);
+                await DatabaseManager.executeBulkUpsert(tx.execute, "ai_provider_instances", AI_PROVIDER_INSTANCE_COLUMNS, ["id"], providerInstanceRows);
+                const providerInstanceTierRows: AiProviderInstanceTierDbRow[] = providerInstances.flatMap(instance => instance.tiers.map(tier => ({providerInstanceId: instance.id, tier})));
+                if (providerInstanceTierRows.length) {
+                    await DatabaseManager.executeBulkUpsert(tx.execute, "ai_provider_instance_tiers", AI_PROVIDER_INSTANCE_TIER_COLUMNS, ["providerInstanceId", "tier"], providerInstanceTierRows);
+                }
+            }
 
             if (users.length) {
                 await DatabaseManager.executeBulkUpsert(
@@ -392,6 +442,7 @@ export class DatabaseManager {
                 "langCode",
                 "interfaceLanguage",
                 "aiProvider",
+                "aiProviderInstanceId",
                 "aiResponseLanguage",
                 "aiContextSize",
                 "aiVoiceMode",
@@ -422,6 +473,7 @@ export class DatabaseManager {
                 "langCode",
                 "interfaceLanguage",
                 "aiProvider",
+                "aiProviderInstanceId",
                 "aiResponseLanguage",
                 "aiContextSize",
                 "aiVoiceMode",
@@ -457,6 +509,7 @@ export class DatabaseManager {
                 "langCode",
                 "interfaceLanguage",
                 "aiProvider",
+                "aiProviderInstanceId",
                 "aiResponseLanguage",
                 "aiContextSize",
                 "aiVoiceMode",
@@ -475,6 +528,204 @@ export class DatabaseManager {
         `, ids);
 
         return DatabaseManager.query<UserDbRow>(query, params);
+    }
+
+    static async getAllAiProviderInstances(): Promise<StoredAiProviderInstance[]> {
+        await DatabaseManager.ready;
+
+        const rows = await DatabaseManager.query<AiProviderInstanceDbRow>(`
+            SELECT
+                "id",
+                "providerType",
+                "displayName",
+                "enabled",
+                "sortOrder",
+                "isDefault",
+                "legacyKey",
+                "configJson",
+                "createdAt",
+                "updatedAt"
+            FROM "ai_provider_instances"
+            ORDER BY "sortOrder", "displayName", "id"
+        `);
+        const tiers = await DatabaseManager.query<AiProviderInstanceTierDbRow>(`
+            SELECT
+                "providerInstanceId",
+                "tier"
+            FROM "ai_provider_instance_tiers"
+            ORDER BY "providerInstanceId", "tier"
+        `);
+
+        const tiersByInstance = new Map<number, string[]>();
+        for (const row of tiers) {
+            const list = tiersByInstance.get(row.providerInstanceId) ?? [];
+            list.push(row.tier);
+            tiersByInstance.set(row.providerInstanceId, list);
+        }
+
+        return rows.map(row => ({
+            id: row.id,
+            providerType: row.providerType as AiProvider,
+            displayName: row.displayName,
+            enabled: row.enabled === 1,
+            sortOrder: row.sortOrder,
+            isDefault: row.isDefault === 1,
+            legacyKey: row.legacyKey ?? undefined,
+            configJson: row.configJson,
+            createdAt: row.createdAt,
+            updatedAt: row.updatedAt,
+            tiers: (tiersByInstance.get(row.id) ?? []) as StoredAiProviderInstance["tiers"],
+        }));
+    }
+
+    static async getAiProviderInstanceById(id: number): Promise<StoredAiProviderInstance | null> {
+        await DatabaseManager.ready;
+        const rows = await DatabaseManager.getAllAiProviderInstances();
+        return rows.find(row => row.id === id) ?? null;
+    }
+
+    static async createAiProviderInstance(input: {
+        providerType?: AiProvider;
+        displayName?: string;
+        enabled?: boolean;
+        sortOrder?: number;
+        isDefault?: boolean;
+        legacyKey?: string | null;
+        configJson?: string;
+        tiers?: StoredAiProviderInstance["tiers"];
+    }): Promise<StoredAiProviderInstance> {
+        await DatabaseManager.ready;
+
+        const providerType = input.providerType ?? Environment.DEFAULT_AI_PROVIDER;
+        const now = new Date().toISOString();
+        const createdId = await DatabaseManager.transaction(async tx => {
+            if (DatabaseManager.backend.kind === "postgres") {
+                await tx.execute("LOCK TABLE \"ai_provider_instances\" IN EXCLUSIVE MODE");
+            }
+
+            const rows = await tx.query<{nextId: number; nextSortOrder: number}>(`
+                SELECT
+                    COALESCE(MAX("id"), 0) + 1 AS "nextId",
+                    COALESCE(MAX("sortOrder"), -1) + 1 AS "nextSortOrder"
+                FROM "ai_provider_instances"
+            `);
+            const nextId = rows[0]?.nextId ?? 1;
+            const sortOrder = input.sortOrder ?? rows[0]?.nextSortOrder ?? 0;
+            const instance = {
+                id: nextId,
+                providerType,
+                displayName: input.displayName ?? `${providerType.charAt(0)}${providerType.slice(1).toLowerCase()}`,
+                enabled: input.enabled ?? true,
+                sortOrder,
+                isDefault: input.isDefault ?? false,
+                legacyKey: input.legacyKey === null ? undefined : (input.legacyKey ?? providerType.toLowerCase()),
+                configJson: input.configJson ?? DatabaseManager.providerInstanceConfigForSeed(providerType),
+                createdAt: now,
+                updatedAt: now,
+                tiers: DatabaseManager.normalizeProviderInstanceTiers(input.tiers ?? ["creator", "admin", "user"]),
+            } satisfies StoredAiProviderInstance;
+
+            if (instance.isDefault) {
+                await tx.execute(`UPDATE "ai_provider_instances" SET "isDefault" = 0 WHERE "providerType" = ${DatabaseManager.placeholder(1)}`, [instance.providerType]);
+            }
+
+            await tx.execute(
+                `INSERT INTO "ai_provider_instances" ("id", "providerType", "displayName", "enabled", "sortOrder", "isDefault", "legacyKey", "configJson", "createdAt", "updatedAt") VALUES (${DatabaseManager.placeholder(1)}, ${DatabaseManager.placeholder(2)}, ${DatabaseManager.placeholder(3)}, ${DatabaseManager.placeholder(4)}, ${DatabaseManager.placeholder(5)}, ${DatabaseManager.placeholder(6)}, ${DatabaseManager.placeholder(7)}, ${DatabaseManager.placeholder(8)}, ${DatabaseManager.placeholder(9)}, ${DatabaseManager.placeholder(10)})`,
+                [instance.id, instance.providerType, instance.displayName, instance.enabled ? 1 : 0, instance.sortOrder, instance.isDefault ? 1 : 0, instance.legacyKey ?? null, instance.configJson, instance.createdAt, instance.updatedAt],
+            );
+
+            for (const tier of instance.tiers) {
+                await tx.execute(
+                    `INSERT INTO "ai_provider_instance_tiers" ("providerInstanceId", "tier") VALUES (${DatabaseManager.placeholder(1)}, ${DatabaseManager.placeholder(2)})`,
+                    [instance.id, tier],
+                );
+            }
+
+            return instance.id;
+        });
+
+        const created = await DatabaseManager.getAiProviderInstanceById(createdId);
+        if (!created) {
+            throw new Error("Failed to create AI provider instance");
+        }
+
+        return created;
+    }
+
+    static async updateAiProviderInstance(id: number, input: Partial<{
+        providerType: AiProvider;
+        displayName: string;
+        enabled: boolean;
+        sortOrder: number;
+        isDefault: boolean;
+        legacyKey: string | null;
+        configJson: string;
+        tiers: StoredAiProviderInstance["tiers"];
+    }>): Promise<StoredAiProviderInstance | null> {
+        await DatabaseManager.ready;
+
+        const current = await DatabaseManager.getAiProviderInstanceById(id);
+        if (!current) return null;
+
+        const next = {
+            ...current,
+            ...input,
+            legacyKey: input.legacyKey === null ? undefined : (input.legacyKey ?? current.legacyKey),
+            configJson: input.configJson ?? current.configJson ?? "{}",
+            tiers: input.tiers ? DatabaseManager.normalizeProviderInstanceTiers(input.tiers) : current.tiers,
+        } satisfies StoredAiProviderInstance;
+
+        const updatedAt = new Date().toISOString();
+
+        await DatabaseManager.transaction(async tx => {
+            if (next.isDefault) {
+                await tx.execute(
+                    `UPDATE "ai_provider_instances" SET "isDefault" = 0 WHERE "providerType" = ${DatabaseManager.placeholder(1)} AND "id" <> ${DatabaseManager.placeholder(2)}`,
+                    [next.providerType, id],
+                );
+            }
+
+            await tx.execute(
+                `UPDATE "ai_provider_instances" SET "providerType" = ${DatabaseManager.placeholder(1)}, "displayName" = ${DatabaseManager.placeholder(2)}, "enabled" = ${DatabaseManager.placeholder(3)}, "sortOrder" = ${DatabaseManager.placeholder(4)}, "isDefault" = ${DatabaseManager.placeholder(5)}, "legacyKey" = ${DatabaseManager.placeholder(6)}, "configJson" = ${DatabaseManager.placeholder(7)}, "updatedAt" = ${DatabaseManager.placeholder(8)} WHERE "id" = ${DatabaseManager.placeholder(9)}`,
+                [next.providerType, next.displayName, next.enabled ? 1 : 0, next.sortOrder, next.isDefault ? 1 : 0, next.legacyKey ?? null, next.configJson ?? "{}", updatedAt, id],
+            );
+
+            await tx.execute(`DELETE FROM "ai_provider_instance_tiers" WHERE "providerInstanceId" = ${DatabaseManager.placeholder(1)}`, [id]);
+            for (const tier of next.tiers) {
+                await tx.execute(
+                    `INSERT INTO "ai_provider_instance_tiers" ("providerInstanceId", "tier") VALUES (${DatabaseManager.placeholder(1)}, ${DatabaseManager.placeholder(2)})`,
+                    [id, tier],
+                );
+            }
+        });
+
+        return DatabaseManager.getAiProviderInstanceById(id);
+    }
+
+    static async deleteAiProviderInstance(id: number): Promise<StoredAiProviderInstance | null> {
+        await DatabaseManager.ready;
+
+        const current = await DatabaseManager.getAiProviderInstanceById(id);
+        if (!current) return null;
+
+        const remainingSameProviderRows = await DatabaseManager.query<{count: number}>(`
+            SELECT COUNT(*) AS "count"
+            FROM "ai_provider_instances"
+            WHERE "providerType" = ${DatabaseManager.placeholder(1)} AND "id" <> ${DatabaseManager.placeholder(2)}
+        `, [current.providerType, id]);
+        const remainingSameProviderCount = remainingSameProviderRows[0]?.count ?? 0;
+
+        await DatabaseManager.transaction(async tx => {
+            await tx.execute(`DELETE FROM "ai_provider_instance_tiers" WHERE "providerInstanceId" = ${DatabaseManager.placeholder(1)}`, [id]);
+            await tx.execute(`DELETE FROM "ai_provider_instances" WHERE "id" = ${DatabaseManager.placeholder(1)}`, [id]);
+            await tx.execute(`UPDATE "users" SET "aiProviderInstanceId" = NULL WHERE "aiProviderInstanceId" = ${DatabaseManager.placeholder(1)}`, [id]);
+
+            if (remainingSameProviderCount === 0) {
+                await tx.execute(`UPDATE "users" SET "aiProvider" = NULL WHERE "aiProvider" = ${DatabaseManager.placeholder(1)}`, [current.providerType]);
+            }
+        });
+
+        return current;
     }
 
     static async upsertUsers(rows: UserDbRow[]): Promise<void> {
@@ -892,6 +1143,9 @@ export class DatabaseManager {
         };
 
         await measure("ensureUsersTable", () => DatabaseManager.ensureUsersTable());
+        await measure("ensureAiProviderInstancesTable", () => DatabaseManager.ensureAiProviderInstancesTable());
+        await measure("ensureAiProviderInstanceTiersTable", () => DatabaseManager.ensureAiProviderInstanceTiersTable());
+        await measure("seedAiProviderInstancesIfNeeded", () => DatabaseManager.seedAiProviderInstancesIfNeeded());
 
         const currentVersion = await measure("getSchemaVersion", () => DatabaseManager.getSchemaVersion());
         if (currentVersion === SCHEMA_VERSION) {
@@ -915,6 +1169,8 @@ export class DatabaseManager {
         await measure("ensureArtifactsTable", () => DatabaseManager.ensureArtifactsTable());
         await measure("ensureRequestAuditTable", () => DatabaseManager.ensureRequestAuditTable());
         await measure("ensureAiRequestsTable", () => DatabaseManager.ensureAiRequestsTable());
+        await measure("ensureAiProviderInstancesTable", () => DatabaseManager.ensureAiProviderInstancesTable());
+        await measure("ensureAiProviderInstanceTiersTable", () => DatabaseManager.ensureAiProviderInstanceTiersTable());
         await measure("migrateLegacyMessagePhotoColumn", () => DatabaseManager.migrateLegacyMessagePhotoColumn());
         await measure("migrateLegacyNormalizedTables", () => DatabaseManager.migrateLegacyNormalizedTables());
         await measure("setSchemaVersion", () => DatabaseManager.setSchemaVersion(SCHEMA_VERSION));
@@ -928,7 +1184,8 @@ export class DatabaseManager {
     }
 
     private static async buildBackupPayload(): Promise<DatabaseBackupPayload> {
-        const [users, messages, attachments, artifacts, requestAudits, aiRequests] = await Promise.all([
+        const [aiProviderInstances, users, messages, attachments, artifacts, requestAudits, aiRequests] = await Promise.all([
+            DatabaseManager.getAllAiProviderInstances(),
             DatabaseManager.getAllUsers(),
             DatabaseManager.getAllMessages(),
             DatabaseManager.getAllAttachments().catch(() => []),
@@ -944,6 +1201,7 @@ export class DatabaseManager {
                 kind: DatabaseManager.kind,
                 summary: Environment.databaseSummaryText,
             },
+            aiProviderInstances,
             users: users.map(DatabaseManager.toStoredUser),
             messages: messages.map(DatabaseManager.toStoredMessage),
             attachments,
@@ -982,6 +1240,8 @@ export class DatabaseManager {
             "DROP INDEX IF EXISTS \"request_audit_requestId_idx\";",
             "DROP INDEX IF EXISTS \"ai_requests_chatId_messageId_idx\";",
             "DROP INDEX IF EXISTS \"ai_requests_status_idx\";",
+            "DROP TABLE IF EXISTS \"ai_provider_instance_tiers\";",
+            "DROP TABLE IF EXISTS \"ai_provider_instances\";",
             "DROP TABLE IF EXISTS \"request_audit\";",
             "DROP TABLE IF EXISTS \"artifacts\";",
             "DROP TABLE IF EXISTS \"attachments\";",
@@ -1000,6 +1260,7 @@ export class DatabaseManager {
             "    \"langCode\" TEXT,",
             "    \"interfaceLanguage\" TEXT DEFAULT 'default',",
             "    \"aiProvider\" TEXT,",
+            "    \"aiProviderInstanceId\" INTEGER,",
             "    \"aiResponseLanguage\" TEXT DEFAULT 'ru',",
             "    \"aiContextSize\" INTEGER,",
             "    \"aiVoiceMode\" TEXT DEFAULT 'execute',",
@@ -1012,6 +1273,27 @@ export class DatabaseManager {
             "    \"aiIgnoreVideoMessages\" INTEGER DEFAULT 1,",
             "    \"aiVoiceLikeMediaBehavior\" TEXT,",
             "    \"aiVideoMediaBehavior\" TEXT",
+            ");",
+            "",
+            "CREATE TABLE \"ai_provider_instances\"",
+            "(",
+            "    \"id\" INTEGER PRIMARY KEY NOT NULL,",
+            "    \"providerType\" TEXT NOT NULL,",
+            "    \"displayName\" TEXT NOT NULL,",
+            "    \"enabled\" INTEGER NOT NULL DEFAULT 1,",
+            "    \"sortOrder\" INTEGER NOT NULL DEFAULT 0,",
+            "    \"isDefault\" INTEGER NOT NULL DEFAULT 0,",
+            "    \"legacyKey\" TEXT,",
+            "    \"configJson\" TEXT NOT NULL,",
+            "    \"createdAt\" TEXT NOT NULL,",
+            "    \"updatedAt\" TEXT NOT NULL",
+            ");",
+            "",
+            "CREATE TABLE \"ai_provider_instance_tiers\"",
+            "(",
+            "    \"providerInstanceId\" INTEGER NOT NULL,",
+            "    \"tier\" TEXT NOT NULL,",
+            "    PRIMARY KEY (\"providerInstanceId\", \"tier\")",
             ");",
             "",
             "CREATE TABLE \"messages\"",
@@ -1118,6 +1400,7 @@ export class DatabaseManager {
                 DatabaseManager.sqlLiteral(user.langCode ?? null),
                 DatabaseManager.sqlLiteral(user.interfaceLanguage ?? "default"),
                 DatabaseManager.sqlLiteral(user.aiProvider ?? null),
+                DatabaseManager.sqlLiteral(user.aiProviderInstanceId ?? null),
                 DatabaseManager.sqlLiteral(user.aiResponseLanguage ?? "ru"),
                 DatabaseManager.sqlLiteral(user.aiContextSize ?? null),
                 DatabaseManager.sqlLiteral(user.aiVoiceMode ?? "execute"),
@@ -1135,10 +1418,47 @@ export class DatabaseManager {
 
         if (userRows.length) {
             lines.push(
-                "INSERT INTO \"users\" (\"id\", \"isBot\", \"firstName\", \"lastName\", \"userName\", \"isPremium\", \"langCode\", \"interfaceLanguage\", \"aiProvider\", \"aiResponseLanguage\", \"aiContextSize\", \"aiVoiceMode\", \"aiVoiceReactionMode\", \"aiVoiceReplyMode\", \"aiVoiceSpeedMode\", \"aiImageOutputMode\", \"aiChatOnlyMode\", \"aiIgnoreVoiceMessages\", \"aiIgnoreVideoMessages\", \"aiVoiceLikeMediaBehavior\", \"aiVideoMediaBehavior\") VALUES",
+                "INSERT INTO \"users\" (\"id\", \"isBot\", \"firstName\", \"lastName\", \"userName\", \"isPremium\", \"langCode\", \"interfaceLanguage\", \"aiProvider\", \"aiProviderInstanceId\", \"aiResponseLanguage\", \"aiContextSize\", \"aiVoiceMode\", \"aiVoiceReactionMode\", \"aiVoiceReplyMode\", \"aiVoiceSpeedMode\", \"aiImageOutputMode\", \"aiChatOnlyMode\", \"aiIgnoreVoiceMessages\", \"aiIgnoreVideoMessages\", \"aiVoiceLikeMediaBehavior\", \"aiVideoMediaBehavior\") VALUES",
                 `${userRows.join(",\n")};`,
                 "",
             );
+        }
+
+        const providerInstanceRows = (payload.aiProviderInstances ?? []).map(instance => {
+            const {tiers, ...row} = instance;
+            return `(${[
+                DatabaseManager.sqlLiteral(row.id),
+                DatabaseManager.sqlLiteral(row.providerType),
+                DatabaseManager.sqlLiteral(row.displayName),
+                DatabaseManager.sqlLiteral(row.enabled ? 1 : 0),
+                DatabaseManager.sqlLiteral(row.sortOrder),
+                DatabaseManager.sqlLiteral(row.isDefault ? 1 : 0),
+                DatabaseManager.sqlLiteral(row.legacyKey ?? null),
+                DatabaseManager.sqlLiteral(row.configJson ?? "{}"),
+                DatabaseManager.sqlLiteral(row.createdAt ?? new Date().toISOString()),
+                DatabaseManager.sqlLiteral(row.updatedAt ?? new Date().toISOString()),
+            ].join(", ")})`;
+        });
+
+        if (providerInstanceRows.length) {
+            lines.push(
+                "INSERT INTO \"ai_provider_instances\" (\"id\", \"providerType\", \"displayName\", \"enabled\", \"sortOrder\", \"isDefault\", \"legacyKey\", \"configJson\", \"createdAt\", \"updatedAt\") VALUES",
+                `${providerInstanceRows.join(",\n")};`,
+                "",
+            );
+
+            const tierRows = (payload.aiProviderInstances ?? []).flatMap(instance => (instance.tiers ?? []).map(tier => `(${[
+                DatabaseManager.sqlLiteral(instance.id),
+                DatabaseManager.sqlLiteral(tier),
+            ].join(", ")})`));
+
+            if (tierRows.length) {
+                lines.push(
+                    "INSERT INTO \"ai_provider_instance_tiers\" (\"providerInstanceId\", \"tier\") VALUES",
+                    `${tierRows.join(",\n")};`,
+                    "",
+                );
+            }
         }
 
         const messageRows = payload.messages.map(message => {
@@ -1269,7 +1589,7 @@ export class DatabaseManager {
         return lines.join("\n");
     }
 
-    private static async transaction<T>(work: (tx: { execute(query: string, params?: DbValue[]): Promise<void> }) => Promise<T>): Promise<T> {
+    private static async transaction<T>(work: (tx: { execute(query: string, params?: DbValue[]): Promise<void>; query<U extends QueryResultRow>(query: string, params?: DbValue[]): Promise<U[]> }) => Promise<T>): Promise<T> {
         if (DatabaseManager.backend.kind === "postgres") {
             const client = await DatabaseManager.backend.pool.connect();
             try {
@@ -1277,6 +1597,10 @@ export class DatabaseManager {
                 const result = await work({
                     execute: async (query: string, params: DbValue[] = []) => {
                         await client.query(query, params);
+                    },
+                    query: async <U extends QueryResultRow>(query: string, params: DbValue[] = []) => {
+                        const result = await client.query<U>(query, params);
+                        return result.rows;
                     },
                 });
                 await client.query("COMMIT");
@@ -1300,6 +1624,11 @@ export class DatabaseManager {
                 const result = await work({
                     execute: async (query: string, params: DbValue[] = []) => {
                         await backend.client.execute(query, params as never);
+                    },
+                    query: async <U extends QueryResultRow>(query: string, params: DbValue[] = []) => {
+                        const result = await backend.client.execute(query, params as never);
+                        const rows: QueryResultRow[] = result.rows as QueryResultRow[];
+                        return rows.map(row => row as U);
                     },
                 });
                 await backend.client.execute("COMMIT");
@@ -1326,6 +1655,7 @@ export class DatabaseManager {
             langCode: user.langCode ?? undefined,
             interfaceLanguage: user.interfaceLanguage ?? undefined,
             aiProvider: user.aiProvider ?? undefined,
+            aiProviderInstanceId: user.aiProviderInstanceId ?? undefined,
             aiResponseLanguage: user.aiResponseLanguage ?? undefined,
             aiContextSize: user.aiContextSize ?? undefined,
             aiVoiceMode: user.aiVoiceMode ?? undefined,
@@ -1387,6 +1717,7 @@ export class DatabaseManager {
             langCode: DatabaseManager.normalizeNullableString(user.langCode, "users.langCode"),
             interfaceLanguage: DatabaseManager.normalizeNullableString(user.interfaceLanguage, "users.interfaceLanguage"),
             aiProvider: DatabaseManager.normalizeNullableString(user.aiProvider, "users.aiProvider"),
+            aiProviderInstanceId: DatabaseManager.normalizeNullableInt(user.aiProviderInstanceId, "users.aiProviderInstanceId"),
             aiResponseLanguage: DatabaseManager.normalizeNullableString(user.aiResponseLanguage, "users.aiResponseLanguage"),
             aiContextSize: DatabaseManager.normalizeNullableInt(user.aiContextSize, "users.aiContextSize"),
             aiVoiceMode: DatabaseManager.normalizeNullableString(user.aiVoiceMode, "users.aiVoiceMode"),
@@ -1400,6 +1731,30 @@ export class DatabaseManager {
             aiVoiceLikeMediaBehavior: DatabaseManager.normalizeNullableString(user.aiVoiceLikeMediaBehavior, "users.aiVoiceLikeMediaBehavior"),
             aiVideoMediaBehavior: DatabaseManager.normalizeNullableString(user.aiVideoMediaBehavior, "users.aiVideoMediaBehavior"),
         };
+    }
+
+    private static normalizeImportedProviderInstance(instance: StoredAiProviderInstance): StoredAiProviderInstance {
+        if (typeof instance !== "object" || instance === null) {
+            throw new Error("Invalid provider instance backup entry");
+        }
+
+        return {
+            id: DatabaseManager.normalizeInt(instance.id, "ai_provider_instances.id"),
+            providerType: DatabaseManager.normalizeString(instance.providerType, "ai_provider_instances.providerType") as AiProvider,
+            displayName: DatabaseManager.normalizeString(instance.displayName, "ai_provider_instances.displayName"),
+            enabled: !!instance.enabled,
+            sortOrder: DatabaseManager.normalizeInt(instance.sortOrder, "ai_provider_instances.sortOrder"),
+            isDefault: !!instance.isDefault,
+            legacyKey: DatabaseManager.normalizeNullableString(instance.legacyKey, "ai_provider_instances.legacyKey") ?? undefined,
+            configJson: DatabaseManager.normalizeNullableString(instance.configJson, "ai_provider_instances.configJson") ?? "{}",
+            createdAt: DatabaseManager.normalizeNullableString(instance.createdAt, "ai_provider_instances.createdAt") ?? new Date().toISOString(),
+            updatedAt: DatabaseManager.normalizeNullableString(instance.updatedAt, "ai_provider_instances.updatedAt") ?? new Date().toISOString(),
+            tiers: Array.isArray(instance.tiers) ? instance.tiers.filter((tier): tier is StoredAiProviderInstance["tiers"][number] => typeof tier === "string") : [],
+        };
+    }
+
+    private static normalizeProviderInstanceTiers(tiers: StoredAiProviderInstance["tiers"]): StoredAiProviderInstance["tiers"] {
+        return Array.from(new Set((tiers ?? []).filter((tier): tier is StoredAiProviderInstance["tiers"][number] => tier === "creator" || tier === "admin" || tier === "user")));
     }
 
     private static normalizeImportedMessage(message: StoredMessage & { photoMaxSizeFilePath?: string[] | null }): MessageDbRow {
@@ -1905,6 +2260,7 @@ export class DatabaseManager {
                 "langCode" TEXT,
                 "interfaceLanguage" TEXT DEFAULT 'default',
                 "aiProvider" TEXT,
+                "aiProviderInstanceId" INTEGER,
                 "aiResponseLanguage" TEXT DEFAULT 'ru',
                 "aiContextSize" INTEGER,
                 "aiVoiceMode" TEXT DEFAULT 'execute',
@@ -1924,6 +2280,7 @@ export class DatabaseManager {
         const missingColumns: DbColumnDefinition[] = [
             {name: "langCode", sql: "\"langCode\" TEXT"},
             {name: "aiProvider", sql: "\"aiProvider\" TEXT"},
+            {name: "aiProviderInstanceId", sql: "\"aiProviderInstanceId\" INTEGER"},
             {name: "interfaceLanguage", sql: "\"interfaceLanguage\" TEXT DEFAULT 'default'"},
             {name: "aiResponseLanguage", sql: "\"aiResponseLanguage\" TEXT DEFAULT 'ru'"},
             {name: "aiContextSize", sql: "\"aiContextSize\" INTEGER"},
@@ -1941,6 +2298,119 @@ export class DatabaseManager {
 
         for (const column of missingColumns) {
             await DatabaseManager.execute(`ALTER TABLE "users" ADD COLUMN ${column.sql}`);
+        }
+    }
+
+    private static async ensureAiProviderInstancesTable(): Promise<void> {
+        await DatabaseManager.execute(`
+            CREATE TABLE IF NOT EXISTS "ai_provider_instances"
+            (
+                "id" INTEGER PRIMARY KEY NOT NULL,
+                "providerType" TEXT NOT NULL,
+                "displayName" TEXT NOT NULL,
+                "enabled" INTEGER NOT NULL DEFAULT 1,
+                "sortOrder" INTEGER NOT NULL DEFAULT 0,
+                "isDefault" INTEGER NOT NULL DEFAULT 0,
+                "legacyKey" TEXT,
+                "configJson" TEXT NOT NULL,
+                "createdAt" TEXT NOT NULL,
+                "updatedAt" TEXT NOT NULL
+            )
+        `);
+    }
+
+    private static async ensureAiProviderInstanceTiersTable(): Promise<void> {
+        await DatabaseManager.execute(`
+            CREATE TABLE IF NOT EXISTS "ai_provider_instance_tiers"
+            (
+                "providerInstanceId" INTEGER NOT NULL,
+                "tier" TEXT NOT NULL,
+                PRIMARY KEY ("providerInstanceId", "tier")
+            )
+        `);
+    }
+
+    private static providerInstanceConfigForSeed(provider: AiProvider): string {
+        const targets: Partial<Record<AiRuntimePurpose, ProviderInstanceTargetConfig>> = {};
+        const purposes: AiRuntimePurpose[] = [
+            "chat",
+            "vision",
+            "ocr",
+            "thinking",
+            "extendedThinking",
+            "tools",
+            "memoryCompress",
+            "toolRank",
+            "audio",
+            "documents",
+            "outputImages",
+            "speechToText",
+            "textToSpeech",
+        ];
+
+        for (const purpose of purposes) {
+            const target = resolveAiRuntimeTarget(provider, purpose);
+            targets[purpose] = {
+                model: target.model,
+                baseUrl: target.baseUrl,
+                apiKey: target.apiKey,
+                systemPromptAdditions: target.systemPromptAdditions ?? null,
+            };
+        }
+
+        return JSON.stringify({targets} satisfies ProviderInstanceConfigJson);
+    }
+
+    private static seedAiProviderInstances(): StoredAiProviderInstance[] {
+        const now = new Date().toISOString();
+        const providers: AiProvider[] = [AiProvider.OLLAMA, AiProvider.MISTRAL, AiProvider.OPENAI];
+
+        return providers.map((provider, index) => ({
+            id: index + 1,
+            providerType: provider,
+            displayName: provider.charAt(0) + provider.slice(1).toLowerCase(),
+            enabled: DatabaseManager.isProviderConfigured(provider),
+            sortOrder: index,
+            isDefault: true,
+            legacyKey: provider.toLowerCase(),
+            configJson: DatabaseManager.providerInstanceConfigForSeed(provider),
+            createdAt: now,
+            updatedAt: now,
+            tiers: provider === AiProvider.OPENAI
+                ? ["creator", "admin", "user"]
+                : provider === AiProvider.MISTRAL
+                    ? ["creator", "admin", "user"]
+                    : ["creator", "user"],
+        }));
+    }
+
+    private static async seedAiProviderInstancesIfNeeded(): Promise<void> {
+        const rows = await DatabaseManager.query<{count: number}>("SELECT COUNT(*) AS \"count\" FROM \"ai_provider_instances\"");
+        if ((rows[0]?.count ?? 0) > 0) return;
+
+        const instances = DatabaseManager.seedAiProviderInstances();
+        const instanceRows = instances.map(({tiers, ...row}) => row);
+        const tierRows: AiProviderInstanceTierDbRow[] = instances.flatMap(instance => instance.tiers.map(tier => ({
+            providerInstanceId: instance.id,
+            tier,
+        })));
+
+        await DatabaseManager.transaction(async tx => {
+            await DatabaseManager.executeBulkUpsert(tx.execute, "ai_provider_instances", AI_PROVIDER_INSTANCE_COLUMNS, ["id"], instanceRows);
+            if (tierRows.length) {
+                await DatabaseManager.executeBulkUpsert(tx.execute, "ai_provider_instance_tiers", AI_PROVIDER_INSTANCE_TIER_COLUMNS, ["providerInstanceId", "tier"], tierRows);
+            }
+        });
+    }
+
+    private static isProviderConfigured(provider: AiProvider): boolean {
+        switch (provider) {
+            case AiProvider.OLLAMA:
+                return !!Environment.OLLAMA_ADDRESS && !!Environment.OLLAMA_CHAT_MODEL;
+            case AiProvider.MISTRAL:
+                return !!Environment.MISTRAL_API_KEY && !!Environment.MISTRAL_MODEL;
+            case AiProvider.OPENAI:
+                return !!Environment.OPENAI_API_KEY && !!Environment.OPENAI_MODEL;
         }
     }
 
@@ -2320,6 +2790,7 @@ export class DatabaseManager {
         }
 
         const updateClause = updateColumns.map(column => `"${column}" = excluded."${column}"`).join(", ");
+        const conflictAction = updateClause.length > 0 ? `DO UPDATE SET ${updateClause}` : "DO NOTHING";
 
         return {
             query: `
@@ -2327,7 +2798,7 @@ export class DatabaseManager {
                     (${columns.map(column => `"${column}"`).join(", ")})
                 VALUES ${values.join(", ")}
                 ON CONFLICT (${conflictColumns.map(column => `"${column}"`).join(", ")})
-                DO UPDATE SET ${updateClause}
+                ${conflictAction}
             `,
             params,
         };

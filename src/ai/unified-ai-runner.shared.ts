@@ -23,12 +23,12 @@ import type {MessageImagePart, MessagePart} from "../common/message-part.js";
 import {KeyedAsyncLock} from "../util/async-lock.js";
 import type {AiRequestQueueTarget} from "./provider-request-queue.js";
 import {PYTHON_INTERPRETER_TOOL_NAME, pythonInterpreterToolPrompt} from "./tools/python-interpretator.js";
-import {getResponseLanguageInstruction} from "../common/user-ai-settings.js";
+import {getResponseLanguageInstruction, resolveAiProviderInstanceRuntimeConfigForProvider} from "../common/user-ai-settings.js";
 import type {UserAiResponseLanguage, UserAiVoiceMode} from "../common/user-ai-settings.js";
 import {
     isTranscribableAudioDownload,
     resolveSpeechToTextProviderForUser,
-    transcribeSpeechDownloads
+    transcribeSpeechDownloadsWithConfig
 } from "./speech-to-text.js";
 import type {ChatCompletionMessageParam} from "openai/resources/chat/completions";
 import type {MistralChatMessage} from "./mistral-chat-message.js";
@@ -93,6 +93,7 @@ export type UnifiedRunOptions = {
     contextSize?: number;
     voiceMode?: UserAiVoiceMode;
     targetMessage?: Message;
+    useUserProviderInstanceConfig?: boolean;
 };
 
 export type ToolCallData = {
@@ -812,7 +813,7 @@ export async function collectTextMessages(
     return serializeConversationSnapshot(snapshot, provider, Environment.USE_NAMES_IN_PROMPT);
 }
 
-export async function transcribeAudioIfNeeded(provider: AiProvider, userId: number | undefined, downloads: AiDownloadedFile[], message: TelegramStreamMessage, signal: AbortSignal): Promise<string> {
+export async function transcribeAudioIfNeeded(provider: AiProvider, userId: number | undefined, downloads: AiDownloadedFile[], message: TelegramStreamMessage, signal: AbortSignal, useUserProviderInstanceConfig: boolean = true): Promise<string> {
     const audioDownloads = downloads.filter(isTranscribableAudioDownload);
     if (!audioDownloads.length) return "";
     if (!userId) throw new Error(Environment.couldNotIdentifyUserForSpeechToTextText);
@@ -837,7 +838,8 @@ export async function transcribeAudioIfNeeded(provider: AiProvider, userId: numb
         const resolved = await resolveSpeechToTextProviderForUser(userId, provider);
         aiLog("debug", "speech_to_text.provider_resolved", {provider: String(resolved.provider)});
 
-        const transcript = await transcribeSpeechDownloads(resolved.provider, downloads, signal);
+        const runtimeConfig = useUserProviderInstanceConfig ? await resolveAiProviderInstanceRuntimeConfigForProvider(userId, provider) : undefined;
+        const transcript = await transcribeSpeechDownloadsWithConfig(resolved.provider, downloads, runtimeConfig, signal);
         if (!transcript.trim()) {
             throw new Error(Environment.speechToTextEmptyResultText);
         }

@@ -1223,6 +1223,8 @@ export class Environment {
 
     static getUserSettingsTitle(screen: string): string {
         if (screen === "provider") return this.userSettingsAiProviderSelectionTitle;
+        if (screen === "providers") return this.text("userSettingsProvidersTitle", "AI Providers");
+        if (screen === "providerDetail" || screen === "providerType" || screen === "providerDisplayName" || screen === "providerEnabled" || screen === "providerSortOrder" || screen === "providerDefault" || screen === "providerLegacyKey" || screen === "providerConfigJson" || screen === "providerTiers" || screen === "providerDelete" || screen === "providerDeleteConfirm" || screen === "providerCreate") return this.text("userSettingsProviderDetailTitle", "AI Provider Instance");
         if (screen === "interfaceLanguage") return this.userSettingsInterfaceLanguageSelectionTitle;
         if (screen === "responseLanguage" || screen === "language") return this.userSettingsResponseLanguageSelectionTitle;
         if (screen === "contextSize") return this.userSettingsContextSizeSelectionTitle;

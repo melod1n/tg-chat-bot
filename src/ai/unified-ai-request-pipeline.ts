@@ -175,6 +175,7 @@ export async function prepareUnifiedAiRequestPipeline(params: {
                     replyChainDownloads,
                     streamMessage,
                     controller.signal,
+                    options.useUserProviderInstanceConfig ?? true,
                 ).catch(error => {
                     if (replyChainDownloads.some(isTranscribableAudioDownload)) throw error;
                     return "";

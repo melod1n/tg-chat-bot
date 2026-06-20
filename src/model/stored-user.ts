@@ -8,6 +8,7 @@ export type StoredUser = {
     langCode?: string;
     interfaceLanguage?: string;
     aiProvider?: string;
+    aiProviderInstanceId?: number;
     aiResponseLanguage?: string;
     aiContextSize?: number;
     aiVoiceMode?: string;

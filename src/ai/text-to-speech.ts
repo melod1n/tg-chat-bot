@@ -7,9 +7,10 @@ import {AiProvider} from "../model/ai-provider";
 import {Environment} from "../common/environment";
 import {bot} from "../index";
 import {
-    getAvailableAiProviderChoices,
     normalizeAiProviderChoice,
     resolveEffectiveAiProviderForUser,
+    ensureValidUserAiSettings,
+    resolveAiProviderInstanceRuntimeConfigForProvider,
 } from "../common/user-ai-settings";
 import {providerDisplayName} from "./provider-aliases";
 import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
@@ -42,6 +43,7 @@ export type TextToSpeechRequest = {
     text: string;
     voice?: string;
     speed?: number;
+    runtimeConfig?: import("./ai-runtime-target").AiProviderInstanceRuntimeConfig;
 };
 
 export type TextToSpeechProviderResolution = {
@@ -83,12 +85,25 @@ export function isTextToSpeechConfigured(provider: AiProvider): boolean {
     }
 }
 
+async function isTextToSpeechConfiguredForUserProvider(userId: number, provider: AiProvider): Promise<boolean> {
+    const runtimeConfig = await resolveAiProviderInstanceRuntimeConfigForProvider(userId, provider);
+    const target = resolveAiRuntimeTarget(provider, "textToSpeech", undefined, runtimeConfig);
+
+    switch (provider) {
+        case AiProvider.OPENAI:
+        case AiProvider.MISTRAL:
+            return !!target.apiKey && !!target.model;
+        case AiProvider.OLLAMA:
+            return false;
+    }
+}
+
 export async function resolveTextToSpeechProviderForUser(
     userId: number,
     explicitProvider?: AiProvider,
 ): Promise<TextToSpeechProviderResolution> {
-    const availableChoices = getAvailableAiProviderChoices(userId);
-    const allowedProviders = availableChoices
+    const settings = await ensureValidUserAiSettings(userId);
+    const allowedProviders = settings.availableProviderChoices
         .map(choice => normalizeAiProviderChoice(choice))
         .filter((choice): choice is AiProvider => !!choice && choice !== "DEFAULT");
 
@@ -97,7 +112,7 @@ export async function resolveTextToSpeechProviderForUser(
             throw new Error(Environment.getProviderNotAvailableForAccessText(providerDisplayName(explicitProvider)));
         }
 
-        if (!isTextToSpeechConfigured(explicitProvider)) {
+        if (!await isTextToSpeechConfiguredForUserProvider(userId, explicitProvider)) {
             throw new Error(Environment.getProviderTextToSpeechUnsupportedText(providerDisplayName(explicitProvider)));
         }
 
@@ -105,11 +120,12 @@ export async function resolveTextToSpeechProviderForUser(
     }
 
     const effectiveProvider = await resolveEffectiveAiProviderForUser(userId);
-    if (isTextToSpeechConfigured(effectiveProvider)) {
+    if (await isTextToSpeechConfiguredForUserProvider(userId, effectiveProvider)) {
         return {provider: effectiveProvider, fallback: false};
     }
 
-    const fallbackProvider = allowedProviders.find(isTextToSpeechConfigured);
+    const fallbackProvider = (await Promise.all(allowedProviders.map(async provider => [provider, await isTextToSpeechConfiguredForUserProvider(userId, provider)] as const)))
+        .find(([, configured]) => configured)?.[0];
     if (!fallbackProvider) {
         throw new Error(Environment.noTextToSpeechProviderForAccessText);
     }
@@ -122,16 +138,16 @@ export async function synthesizeSpeech(request: TextToSpeechRequest): Promise<Sy
 
     switch (request.provider) {
         case AiProvider.OPENAI:
-            return synthesizeOpenAiSpeech(text, request.voice, request.speed);
+            return synthesizeOpenAiSpeech(text, request.voice, request.speed, request.runtimeConfig);
         case AiProvider.MISTRAL:
-            return synthesizeMistralSpeech(text, request.voice, request.speed);
+            return synthesizeMistralSpeech(text, request.voice, request.speed, request.runtimeConfig);
         case AiProvider.OLLAMA:
             throw new Error(Environment.ollamaTextToSpeechUnsupportedText);
     }
 }
 
-async function synthesizeOpenAiSpeech(text: string, voice?: string, speed?: number): Promise<SynthesizedSpeech> {
-    const target = resolveAiRuntimeTarget(AiProvider.OPENAI, "textToSpeech");
+async function synthesizeOpenAiSpeech(text: string, voice?: string, speed?: number, runtimeConfig?: import("./ai-runtime-target").AiProviderInstanceRuntimeConfig): Promise<SynthesizedSpeech> {
+    const target = resolveAiRuntimeTarget(AiProvider.OPENAI, "textToSpeech", undefined, runtimeConfig);
     const openAi = createOpenAiClient(target);
     const speechRequest: Parameters<typeof openAi.audio.speech.create>[0] & {speed?: number} = {
         model: target.model,
@@ -156,8 +172,8 @@ async function synthesizeOpenAiSpeech(text: string, voice?: string, speed?: numb
     });
 }
 
-async function synthesizeMistralSpeech(text: string, voice?: string, speed?: number): Promise<SynthesizedSpeech> {
-    const target = resolveAiRuntimeTarget(AiProvider.MISTRAL, "textToSpeech");
+async function synthesizeMistralSpeech(text: string, voice?: string, speed?: number, runtimeConfig?: import("./ai-runtime-target").AiProviderInstanceRuntimeConfig): Promise<SynthesizedSpeech> {
+    const target = resolveAiRuntimeTarget(AiProvider.MISTRAL, "textToSpeech", undefined, runtimeConfig);
     const mistralAi = createMistralClient(target);
     const request: SpeechRequest = {
         input: text,

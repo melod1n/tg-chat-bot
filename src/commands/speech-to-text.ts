@@ -1,6 +1,6 @@
 import type {Message} from "typescript-telegram-bot-api";
 import {Command} from "../base/command";
-import {isTranscribableAudioDownload, resolveSpeechToTextProviderForUser, transcribeSpeechDownloads} from "../ai/speech-to-text";
+import {isTranscribableAudioDownload, resolveSpeechToTextProviderForUser, transcribeSpeechDownloadsWithConfig} from "../ai/speech-to-text";
 import {attachmentsToDownloadedFiles, cacheMessageAttachments} from "../ai/telegram-attachments";
 import {MessageStore} from "../common/message-store";
 import type {StoredAttachment} from "../model/stored-attachment";
@@ -9,6 +9,7 @@ import {Environment} from "../common/environment";
 import {parseProviderToken} from "../ai/provider-aliases";
 import {botUser} from "../index";
 import {getTelegramTextLimit} from "../common/telegram-message-limits.js";
+import {resolveAiProviderInstanceRuntimeConfigForProvider} from "../common/user-ai-settings";
 
 async function collectStoredAttachments(msg: Message | undefined): Promise<StoredAttachment[]> {
     if (!msg) return [];
@@ -62,7 +63,10 @@ export class SpeechToText extends Command {
             const resolved = await resolveSpeechToTextProviderForUser(msg.from.id, explicitProvider, {
                 allowFallback: !explicitProvider,
             });
-            const transcript = await transcribeSpeechDownloads(resolved.provider, downloads);
+            const runtimeConfig = !explicitProvider || explicitProvider === resolved.provider
+                ? await resolveAiProviderInstanceRuntimeConfigForProvider(msg.from.id, resolved.provider)
+                : undefined;
+            const transcript = await transcribeSpeechDownloadsWithConfig(resolved.provider, downloads, runtimeConfig);
             const text = transcript.trim() || Environment.speechToTextEmptyResultText;
             const limit = getTelegramTextLimit(botUser?.is_premium ?? false);
 

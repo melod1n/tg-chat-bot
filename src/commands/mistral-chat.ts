@@ -23,6 +23,7 @@ export class MistralChat extends ChatCommand {
             text: match?.[3] ?? "",
             stream: true,
             synthesizeSpeechResponse: command.endsWith("-voice"),
+            useUserProviderInstanceConfig: false,
         });
     }
 }

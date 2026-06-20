@@ -17,6 +17,12 @@ export type AiRuntimeTarget = {
     systemPromptAdditions?: string | null;
 };
 
+export type AiRuntimeTargetConfig = Partial<Pick<AiRuntimeTarget, "baseUrl" | "apiKey" | "model" | "systemPromptAdditions">>;
+
+export type AiProviderInstanceRuntimeConfig = {
+    targets?: Partial<Record<AiRuntimePurpose, AiRuntimeTargetConfig>>;
+};
+
 const PURPOSE_SUFFIXES: Record<AiRuntimePurpose, string[]> = {
     chat: ["CHAT"],
     vision: ["VISION", "IMAGE"],
@@ -145,13 +151,16 @@ export function resolveAiRuntimeTarget(
     provider: AiProvider,
     purpose: AiRuntimePurpose,
     modelOverride?: string,
+    instanceConfig?: AiProviderInstanceRuntimeConfig,
 ): AiRuntimeTarget {
+    const targetConfig = instanceConfig?.targets?.[purpose];
     const model = modelOverride
+        ?? targetConfig?.model
         ?? firstEnv(modelEnvNames(provider, purpose))
         ?? getDefaultModelForPurpose(provider, purpose);
-    const baseUrl = firstEnv(endpointEnvNames(provider, purpose)) ?? getProviderBaseUrl(provider);
-    const apiKey = firstEnv(apiKeyEnvNames(provider, purpose)) ?? getProviderApiKey(provider);
-    const systemPromptAdditions = firstEnv(systemPromptEnvNames(provider, purpose));
+    const baseUrl = targetConfig?.baseUrl ?? firstEnv(endpointEnvNames(provider, purpose)) ?? getProviderBaseUrl(provider);
+    const apiKey = targetConfig?.apiKey ?? firstEnv(apiKeyEnvNames(provider, purpose)) ?? getProviderApiKey(provider);
+    const systemPromptAdditions = targetConfig?.systemPromptAdditions ?? firstEnv(systemPromptEnvNames(provider, purpose));
 
     return {provider, purpose, model, baseUrl, apiKey, systemPromptAdditions};
 }

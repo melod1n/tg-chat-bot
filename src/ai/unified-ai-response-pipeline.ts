@@ -32,7 +32,7 @@ import {persistFinalTextArtifactAttachment} from "./final-response-artifact-stor
 import {aiLog, aiLogDuration} from "../logging/ai-logger";
 import {recordPipelineFallback, recordTtsRun} from "../common/ai-observability.js";
 import {createOpenAiClient, resolveAiRuntimeTarget} from "./ai-runtime-target";
-import {resolveAiChatOnlyModeForUser} from "../common/user-ai-settings";
+import {resolveAiChatOnlyModeForUser, resolveAiProviderInstanceRuntimeConfigForProvider} from "../common/user-ai-settings";
 import {TELEGRAM_RICH_TEXT_LIMIT} from "../common/telegram-message-limits.js";
 
 function nowIso(): string {
@@ -162,7 +162,10 @@ async function synthesizeResponseIfRequested(params: {
         await sendSpeechChatAction(options.msg, "record_voice").catch(logError);
         const speed = 1;
         const synthesisStartedAt = Date.now();
-        const speech = await synthesizeSpeech({provider: AiProvider.OPENAI, text, speed});
+        const runtimeConfig = options.useUserProviderInstanceConfig === false
+            ? undefined
+            : await resolveAiProviderInstanceRuntimeConfigForProvider(options.msg.from?.id, AiProvider.OPENAI);
+        const speech = await synthesizeSpeech({provider: AiProvider.OPENAI, text, speed, runtimeConfig});
         aiLog("info", "text_to_speech.synthesized", {
             requestId: options.requestId,
             provider: providerName(speech.provider),
