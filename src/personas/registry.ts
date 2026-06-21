@@ -10,7 +10,7 @@ export class PersonaRegistry {
     private loader = new PersonaLoader();
 
     async init(): Promise<void> {
-        const dir = path.resolve("data/personas");
+        const dir = path.resolve("personas");
         const personas = await this.loader.loadAll(dir);
         for (const p of personas) {
             this.personas.set(p.frontmatter.name.toLowerCase(), p);
