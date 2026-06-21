@@ -204,11 +204,11 @@ edit_provider() {
         menu+="${enabled_str}"$'\n'
         menu+="📊 Sort Order: $(yellow "$cur_sort")"$'\n'
         menu+="${default_str}"$'\n'
-        menu+="$dim─────────────"$'\n'
+        menu+="$(dim "─────────────")"$'\n'
         menu+="🎯 Capabilities"$'\n'
-        menu+="$dim─────────────"$'\n'
+        menu+="$(dim "─────────────")"$'\n'
         menu+="👥 Manage Tiers"$'\n'
-        menu+="$dim─────────────"$'\n'
+        menu+="$(dim "─────────────")"$'\n'
         menu+="🗑️  Delete Provider"$'\n'
         menu+="↩️  Back"$'\n'
 
@@ -383,10 +383,10 @@ edit_single_capability() {
         sub_menu+="🔑 API Key: $key_label"$'\n'
 
         if [[ "$cap" != "chat" ]]; then
-            sub_menu+="$dim─────────────"$'\n'
+            sub_menu+="$(dim "─────────────")"$'\n'
             sub_menu+="🗑️  Remove custom config (inherit from chat)"$'\n'
         fi
-        sub_menu+="$dim─────────────"$'\n'
+        sub_menu+="$(dim "─────────────")"$'\n'
         sub_menu+="↩️  Back"
 
         local choice
