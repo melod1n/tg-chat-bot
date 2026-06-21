@@ -1003,7 +1003,23 @@ export class TelegramStreamMessage {
         if (this.timer) clearInterval(this.timer);
         this.timer = null;
         this.status = "";
-        this.text = `${Environment.errorText}\n${error instanceof Error ? error.message : String(error)}`;
+        const errorMsg = error instanceof Error ? error.message : String(error ?? "");
+        // Extract original error if this is a PipelineRequestFailure wrapper
+        let detail = "";
+        if (error instanceof Error && "originalError" in error && (error as any).originalError) {
+            const orig = (error as any).originalError;
+            const origMsg = orig instanceof Error ? orig.message : String(orig);
+            if (origMsg && origMsg !== errorMsg) {
+                detail = `\n📋 ${origMsg.length > 300 ? origMsg.substring(0, 300) + "..." : origMsg}`;
+            }
+        }
+        if (this.text) {
+            // Append error indicator to existing partial text
+            this.text += `\n\n⚠️ ${errorMsg}${detail}`;
+        } else {
+            // No text yet — show full error
+            this.text = `⚠️ ${errorMsg}${detail}`;
+        }
         await this.flush(this.regenerateKeyboard(), true);
     }
 

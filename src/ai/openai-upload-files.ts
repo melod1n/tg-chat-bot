@@ -5,8 +5,8 @@ import {bot} from "../index.js";
 import {Environment} from "../common/environment.js";
 import {logError} from "../util/utils.js";
 import {errorMessage} from "./unified-ai-runner.shared.js";
-import {SendFileAttachmentResultSchema} from "./tools/files.js";
-import type {SendFileAttachmentResult} from "./tools/files.js";
+import {SendFileAttachmentResultSchema} from "./tools/manage-files.js";
+import type {SendFileAttachmentResult} from "./tools/manage-files.js";
 
 export async function tryToUploadFiles(
     msg: Message,

@@ -96,11 +96,12 @@ async function executeUnifiedAiRequest(
         });
         return;
     } catch (e) {
+        const errDetail = e instanceof Error ? { message: e.message, name: e.name, ...(e instanceof Error && "status" in e ? { status: (e as any).status, code: (e as any).code } : {}) } : String(e);
         aiLog("error", "request.execute.failed", {
             requestId: options.requestId,
             provider: providerName(options.provider),
             duration: aiLogDuration(requestStartedAt),
-            error: e instanceof Error ? e : String(e),
+            error: errDetail,
         });
         throw e;
     }
@@ -314,7 +315,8 @@ export async function runUnifiedAi(options: UnifiedRunOptions): Promise<void> {
         } else {
             aiRequestStatus = "failed";
             aiRequestError = e instanceof Error ? e.message : String(e);
-            aiLog("error", "run.failed", {requestId, cancelId: cancel.id, duration: aiLogDuration(startedAt), error: e instanceof Error ? e : String(e)});
+            const errDetail = e instanceof Error ? { message: e.message, name: e.name, ...(e instanceof Error && "status" in e ? { status: (e as any).status, code: (e as any).code } : {}) } : String(e);
+            aiLog("error", "run.failed", {requestId, cancelId: cancel.id, duration: aiLogDuration(startedAt), error: errDetail});
             const errorMessage = e instanceof Error ? e.message : String(e);
             await streamMessage.fail(e instanceof Error ? e : String(e));
             try {

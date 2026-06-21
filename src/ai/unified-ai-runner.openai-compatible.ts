@@ -20,8 +20,9 @@ import {decideToolLoopContinuation} from "./tool-loop-control.js";
 import {runToolLoopRounds} from "./tool-loop-runner.js";
 import {runSingleModelRequest} from "./model-call-stage.js";
 import {ensureToolsSelected} from "./tool-mappers.js";
-import {MEMORY_TOOL_NAMES} from "./tools/user-memory.js";
+import {MANAGE_MEMORY_NAME} from "./tools/user-memory.js";
 import {logError} from "../util/utils.js";
+import {skillRegistry} from "../skills/registry.js";
 import type {AiDownloadedFile} from "./telegram-attachments.js";
 import {AiProvider} from "../model/ai-provider.js";
 import {getProviderAdapter} from "./provider-adapters.js";
@@ -49,10 +50,23 @@ export async function runOpenAiCompatible(
     const preparedDocumentRag = documentRag ?? await prepareOpenAiCompatibleDocumentRag(openAi, downloads.filter(download => download.kind === "document"));
     const adapter = getProviderAdapter(provider);
     let responseInput: Array<ResponseInputItem | OpenAiResponseOutputItem> = adapter.mapMessages(messages) as unknown as Array<ResponseInputItem | OpenAiResponseOutputItem>;
-    const availableTools = adapter.rankTools(config, {
+    let availableTools = adapter.rankTools(config, {
         forCreator: msg.from?.id === Environment.CREATOR_ID,
         vectorStoreIds: preparedDocumentRag?.vectorStoreIds ?? [],
     });
+
+    // Filter out skill-gated tools not matched by active skills
+    const activeSkillTools = toolContext.activeSkillToolNames;
+    const gatedToolNames = skillRegistry.getGatedToolNames();
+    if (gatedToolNames.size > 0 && activeSkillTools) {
+        const activeSet = new Set(activeSkillTools);
+        availableTools = availableTools.filter(tool => {
+            const names = allToolSchemaNames([tool]);
+            const isGated = names.some(name => gatedToolNames.has(name));
+            if (!isGated) return true;
+            return names.some(name => activeSet.has(name));
+        });
+    }
 
     aiLog("info", "openai_compatible.run.start", {
         stream,
@@ -92,11 +106,11 @@ export async function runOpenAiCompatible(
                                 tools.unshift(fileSearchTool);
                             }
                         }
-                        const withMemory = ensureToolsSelected(availableTools, tools, MEMORY_TOOL_NAMES);
+                        const withMemory = ensureToolsSelected(availableTools, tools, [MANAGE_MEMORY_NAME]);
                         return withMemory.length ? withMemory : undefined;
                     })()
                     : (() => {
-                        const withMemory = ensureToolsSelected(availableTools, filteredTools, MEMORY_TOOL_NAMES);
+                        const withMemory = ensureToolsSelected(availableTools, filteredTools, [MANAGE_MEMORY_NAME]);
                         return withMemory.length ? withMemory : undefined;
                     })();
 

@@ -209,6 +209,19 @@
   "getWhenPrefixText": "через ",
   "getWhenPluralUnitText": "{unit}",
   "getWhenDurationText": "{prefix}{value} {unit}",
+  "getSkillActivatedText": "✅ Скилл *{name}* активирован.\n\n{description}",
+  "getSkillAlreadyActiveText": "⚠️ Скилл *{name}* уже активен.",
+  "getSkillNotFoundText": "❌ Скилл *{name}* не найден.",
+  "getSkillSuggestionsText": "Возможно, вы имели в виду:\n{suggestions}",
+  "getSkillUsageText": "Использование: /skill <name>\nИспользуйте /skills для просмотра доступных скиллов.",
+  "getSkillsListHeaderText": "*Доступные скиллы:*",
+  "getSkillsCategoryPrefix": "📁",
+  "getSkillsEmptyText": "Нет доступных скиллов.",
+  "getSkillsSearchEmptyText": "Скиллы для *{query}* не найдены.",
+  "getSkillsFooterText": "Используйте /skill \\<name\\> для активации скилла",
+  "getUnskillAllText": "✅ Все скиллы деактивированы.",
+  "getUnskillOneText": "✅ Скилл *{name}* деактивирован.",
+  "getUnskillNotActiveText": "⚠️ Скилл *{name}* не активен.",
   "commandDescriptions": {
     "aiRequests": "Показать последние AI-запросы",
     "aiAudit": "Показать аудит AI-запроса и артефакты",
@@ -258,6 +271,9 @@
     "unignore": "Бот снова будет отвечать пользователю",
     "uptime": "Время работы бота",
     "whatBetter": "случайно выбрать a или b",
-    "when": "случайная дата"
+    "when": "случайная дата",
+    "skill": "Активировать скилл по названию",
+    "skills": "Список или поиск доступных скиллов",
+    "unskill": "Деактивировать активные скиллы"
   }
 }

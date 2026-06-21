@@ -1,0 +1,235 @@
+import path from "node:path";
+import {mkdir, readFile, writeFile, unlink, readdir} from "node:fs/promises";
+import {Environment} from "../../common/environment.js";
+import {skillRegistry} from "../../skills/registry.js";
+import {skillContext} from "../../skills/context.js";
+import {asNonEmptyString} from "./utils.js";
+import {toolsLogger} from "./tool-logger.js";
+import type {AiJsonObject, AiJsonValue, AiTool} from "../tool-types.js";
+import type {SkillFrontmatter, LoadedSkill} from "../../skills/types.js";
+
+const logger = toolsLogger.child("manage-user-skills");
+
+function getUserSkillsDir(userId: number): string {
+    return path.join(Environment.DATA_PATH, "memory", String(userId), "skills");
+}
+
+function validateSkillName(name: string): boolean {
+    return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(name);
+}
+
+function parseFrontmatter(raw: string): { frontmatter: SkillFrontmatter; content: string } | null {
+    const parts = raw.split("---");
+    if (parts.length < 3) return null;
+    const yamlBlock = parts[1]!;
+    const content = parts.slice(2).join("---").trim();
+    
+    const fm: any = {};
+    let currentArrayKey: string | null = null;
+    for (const line of yamlBlock.split("\n")) {
+        const t = line.trim();
+        if (!t || t.startsWith("#")) continue;
+        const arrMatch = /^\s*-\s+(.+)/.exec(line);
+        if (arrMatch && currentArrayKey) {
+            if (!Array.isArray(fm[currentArrayKey])) fm[currentArrayKey] = [];
+            fm[currentArrayKey].push(arrMatch[1]!.trim());
+            continue;
+        }
+        currentArrayKey = null;
+        const kv = /^([a-zA-Z_]+)\s*:\s*(.*)/.exec(t);
+        if (kv) {
+            fm[kv[1]!] = kv[2]!.trim() || [];
+            if (!kv[2]!.trim()) currentArrayKey = kv[1]!;
+        }
+    }
+    if (!fm.name || !fm.description) return null;
+    return { frontmatter: fm as SkillFrontmatter, content };
+}
+
+async function readSkillFile(userId: number, name: string): Promise<LoadedSkill | null> {
+    const filePath = path.join(getUserSkillsDir(userId), name + ".md");
+    try {
+        const {stat} = await import("node:fs/promises");
+        const fileStat = await stat(filePath);
+        if (!fileStat.isFile()) return null;
+        
+        const raw = await readFile(filePath, "utf-8");
+        const parsed = parseFrontmatter(raw);
+        if (!parsed) return null;
+        return { frontmatter: parsed.frontmatter, content: parsed.content, path: filePath, tools: parsed.frontmatter.tools ?? [] };
+    } catch { return null; }
+}
+
+export const manageUserSkillsTool = {
+    type: "function",
+    function: {
+        name: "manage_user_skills",
+        description: "Manage your own personal skills — custom instructions you can create, edit, and delete. Personal skills are always active for you and provide specialized knowledge to the AI.",
+        parameters: {
+            type: "object",
+            properties: {
+                action: {
+                    type: "string",
+                    enum: ["create", "update", "delete", "list", "get"],
+                    description: "Action: create a new skill, update an existing one, delete a skill, list all your skills, or get a skill's content."
+                },
+                name: {
+                    type: "string",
+                    description: "Skill name in kebab-case (e.g., 'my-helper', 'code-style'). Required for create, update, delete, get."
+                },
+                description: {
+                    type: "string",
+                    description: "Short description of what the skill does. Required for create, optional for update."
+                },
+                content: {
+                    type: "string",
+                    description: "Markdown instructions — the skill's body. Include methodology, examples, checklists. Required for create, optional for update."
+                },
+                triggers: {
+                    type: "string",
+                    description: "Comma-separated trigger words. Optional for create/update. Example: 'python, django, orm'"
+                }
+            },
+            required: ["action"]
+        }
+    }
+} satisfies AiTool;
+
+export async function manageUserSkills(args?: AiJsonObject): Promise<AiJsonValue> {
+    const userId = typeof args?.userId === "number" ? args.userId : undefined;
+    if (!userId) return { success: false, error: "User ID required" };
+    
+    const action = asNonEmptyString(args?.action);
+    const name = asNonEmptyString(args?.name) ?? "";
+    
+    try {
+        await mkdir(getUserSkillsDir(userId), { recursive: true });
+        
+        switch (action) {
+            case "list": {
+                const dir = getUserSkillsDir(userId);
+                let entries: string[];
+                try { entries = await readdir(dir); } catch { entries = []; }
+                const skills: Array<{name: string; description: string}> = [];
+                for (const entry of entries) {
+                    if (!entry.endsWith(".md")) continue;
+                    const skillName = entry.replace(/\.md$/, "");
+                    const loaded = await readSkillFile(userId, skillName);
+                    skills.push({ name: skillName, description: loaded?.frontmatter.description ?? "" });
+                }
+                return { success: true, skills };
+            }
+            
+            case "get": {
+                if (!name) return { success: false, error: "name required for get" };
+                const loaded = await readSkillFile(userId, name);
+                if (!loaded) return { success: false, error: `Skill '${name}' not found` };
+                return { success: true, skill: { name: loaded.frontmatter.name, description: loaded.frontmatter.description, content: loaded.content, triggers: loaded.frontmatter.triggers } };
+            }
+            
+            case "create": {
+                if (!name) return { success: false, error: "name required" };
+                if (!validateSkillName(name)) return { success: false, error: "Invalid skill name. Use kebab-case: lowercase letters, numbers, hyphens." };
+                const description = asNonEmptyString(args?.description);
+                if (!description) return { success: false, error: "description required for create" };
+                const content = asNonEmptyString(args?.content);
+                if (!content) return { success: false, error: "content required for create" };
+                
+                const filePath = path.join(getUserSkillsDir(userId), name + ".md");
+                try {
+                    const {stat: statCheck} = await import("node:fs/promises");
+                    const st = await statCheck(filePath);
+                    if (st.isFile()) return { success: false, error: `Skill '${name}' already exists. Use update to modify it.` };
+                } catch { /* file doesn't exist, proceed */ }
+                
+                const triggersRaw = asNonEmptyString(args?.triggers) ?? "";
+                const triggers = triggersRaw ? triggersRaw.split(",").map(s => s.trim()).filter(Boolean) : undefined;
+                
+                const fileContent = [
+                    "---",
+                    `name: ${name}`,
+                    `description: ${description}`,
+                    triggers ? (triggers.length ? `triggers:\n${triggers.map(t => `  - ${t}`).join("\n")}` : "") : "",
+                    "category: 👤 Personal",
+                    "---",
+                    "",
+                    content,
+                ].filter(Boolean).join("\n");
+                
+                await writeFile(filePath, fileContent, "utf-8");
+                
+                const frontmatter: SkillFrontmatter = { name, description, triggers, category: "👤 Personal" };
+                skillRegistry.addUserSkill(userId, { frontmatter, content, path: filePath, tools: [] });
+                // Auto-activate the newly created skill
+                skillContext.activate(userId, name, "user");
+
+                logger.debug("create.done", { userId, name });
+                return { success: true, name, action: "created" };
+            }
+            
+            case "update": {
+                if (!name) return { success: false, error: "name required" };
+                if (!validateSkillName(name)) return { success: false, error: "Invalid skill name" };
+                
+                const existing = await readSkillFile(userId, name);
+                if (!existing) return { success: false, error: `Skill '${name}' not found` };
+                
+                const newDescription = asNonEmptyString(args?.description) ?? existing.frontmatter.description;
+                const newContent = asNonEmptyString(args?.content) ?? existing.content;
+                const triggersRaw = asNonEmptyString(args?.triggers);
+                const newTriggers = triggersRaw !== undefined 
+                    ? (triggersRaw ? triggersRaw.split(",").map(s => s.trim()).filter(Boolean) : undefined)
+                    : existing.frontmatter.triggers;
+                
+                const fileContent = [
+                    "---",
+                    `name: ${name}`,
+                    `description: ${newDescription}`,
+                    newTriggers?.length ? `triggers:\n${newTriggers.map(t => `  - ${t}`).join("\n")}` : "",
+                    "category: 👤 Personal",
+                    "---",
+                    "",
+                    newContent,
+                ].filter(Boolean).join("\n");
+                
+                const filePath = path.join(getUserSkillsDir(userId), name + ".md");
+                await writeFile(filePath, fileContent, "utf-8");
+                
+                const frontmatter: SkillFrontmatter = { name, description: newDescription, triggers: newTriggers, category: "👤 Personal" };
+                skillRegistry.addUserSkill(userId, { frontmatter, content: newContent, path: filePath, tools: [] });
+                
+                logger.debug("update.done", { userId, name });
+                return { success: true, name, action: "updated" };
+            }
+            
+            case "delete": {
+                if (!name) return { success: false, error: "name required" };
+                const filePath = path.join(getUserSkillsDir(userId), name + ".md");
+                try { await unlink(filePath); } catch { return { success: false, error: `Skill '${name}' not found` }; }
+                skillRegistry.removeUserSkill(userId, name);
+                skillContext.deactivate(userId, name);
+                logger.debug("delete.done", { userId, name });
+                return { success: true, name, action: "deleted" };
+            }
+            
+            default:
+                return { success: false, error: `Unknown action: ${action}` };
+        }
+    } catch (error) {
+        logger.error("failed", { error: error instanceof Error ? error.message : String(error) });
+        return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+}
+
+export const manageUserSkillsToolPrompt = [
+    "Use `manage_user_skills` to create, edit, or delete personal skills for the current user.",
+    "- `action: \"create\"` — create a new skill (requires name, description, content).",
+    "- `action: \"update\"` — modify an existing skill (requires name; description/content/triggers are optional).",
+    "- `action: \"delete\"` — remove a skill permanently (requires name).",
+    "- `action: \"list\"` — show all personal skills (no other params).",
+    "- `action: \"get\"` — read a skill's full content (requires name).",
+    "",
+    "Skill names must be kebab-case: lowercase letters, numbers, hyphens (e.g., 'my-coding-style').",
+    "Personal skills are always active — once created, they influence all your responses automatically.",
+    "Create skills when the user teaches you a pattern, preference, or workflow they want you to remember.",
+].join("\n");

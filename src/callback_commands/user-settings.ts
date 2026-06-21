@@ -214,7 +214,7 @@ export class UserSettingsCallback extends CallbackCommand {
             if (parsedValue.extra) {
                 const providerType = normalizeProviderInstanceType(parsedValue.extra);
                 if (providerType) {
-                    const updated = await DatabaseManager.updateAiProviderInstance(parsedValue.providerInstanceId, {providerType});
+                    const updated = await DatabaseManager.updateAiProviderInstance(parsedValue.providerInstanceId, {providerType, configJson: "{}"});
                     if (updated) {
                         await renderProviderAdminDetail(message, query.from.id, updated.id);
                     }
@@ -265,9 +265,29 @@ export class UserSettingsCallback extends CallbackCommand {
             return;
         }
 
+        if (parsed.screen === "providerBaseUrl" && parsed.value) {
+            if (!isProviderAdmin(query.from.id)) return;
+            await sendProviderAdminPrompt(message, query.from.id, Number(parsed.value), "baseUrl");
+            return;
+        }
+
         if (parsed.screen === "providerConfigJson" && parsed.value) {
             if (!isProviderAdmin(query.from.id)) return;
             await sendProviderAdminPrompt(message, query.from.id, Number(parsed.value), "configJson");
+            return;
+        }
+
+        // Model
+        if (parsed.screen === "providerModel" && parsed.value) {
+            if (!isProviderAdmin(query.from.id)) return;
+            await sendProviderAdminPrompt(message, query.from.id, Number(parsed.value), "model");
+            return;
+        }
+
+        // API Key
+        if (parsed.screen === "providerApiKey" && parsed.value) {
+            if (!isProviderAdmin(query.from.id)) return;
+            await sendProviderAdminPrompt(message, query.from.id, Number(parsed.value), "apiKey");
             return;
         }
 

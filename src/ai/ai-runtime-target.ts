@@ -86,13 +86,13 @@ function systemPromptEnvNames(provider: AiProvider, purpose: AiRuntimePurpose): 
 export function getProviderBaseUrl(provider: AiProvider): string | undefined {
     switch (provider) {
         case AiProvider.OLLAMA:
-            return env("OLLAMA_ADDRESS");
+            return env("OLLAMA_ADDRESS") ?? "http://127.0.0.1:11434";
         case AiProvider.MISTRAL:
-            return env("MISTRAL_BASE_URL") ?? env("MISTRAL_ENDPOINT");
+            return env("MISTRAL_BASE_URL") ?? env("MISTRAL_ENDPOINT") ?? "https://api.mistral.ai/v1";
         case AiProvider.OPENAI:
-            return env("OPENAI_BASE_URL") ?? env("OPENAI_ENDPOINT");
+            return env("OPENAI_BASE_URL") ?? env("OPENAI_ENDPOINT") ?? "https://api.openai.com/v1";
         case AiProvider.OPENAI_COMPATIBLE:
-            return env("OPENAI_COMPATIBLE_BASE_URL") ?? env("OPENAI_COMPATIBLE_ENDPOINT");
+            return env("OPENAI_COMPATIBLE_BASE_URL") ?? env("OPENAI_COMPATIBLE_ENDPOINT") ?? "http://localhost:8080/v1";
     }
 }
 
@@ -171,10 +171,17 @@ export function resolveAiRuntimeTarget(
     const targetConfig = instanceConfig?.targets?.[purpose];
     const model = modelOverride
         ?? targetConfig?.model
+        ?? (purpose !== "chat" ? instanceConfig?.targets?.chat?.model : undefined)
         ?? firstEnv(modelEnvNames(provider, purpose))
         ?? getDefaultModelForPurpose(provider, purpose);
-    const baseUrl = targetConfig?.baseUrl ?? firstEnv(endpointEnvNames(provider, purpose)) ?? getProviderBaseUrl(provider);
-    const apiKey = targetConfig?.apiKey ?? firstEnv(apiKeyEnvNames(provider, purpose)) ?? getProviderApiKey(provider);
+    const baseUrl = targetConfig?.baseUrl
+        ?? (purpose !== "chat" ? instanceConfig?.targets?.chat?.baseUrl : undefined)
+        ?? firstEnv(endpointEnvNames(provider, purpose))
+        ?? getProviderBaseUrl(provider);
+    const apiKey = targetConfig?.apiKey
+        ?? (purpose !== "chat" ? instanceConfig?.targets?.chat?.apiKey : undefined)
+        ?? firstEnv(apiKeyEnvNames(provider, purpose))
+        ?? getProviderApiKey(provider);
     const systemPromptAdditions = targetConfig?.systemPromptAdditions ?? firstEnv(systemPromptEnvNames(provider, purpose));
 
     return {provider, purpose, model, baseUrl, apiKey, systemPromptAdditions};

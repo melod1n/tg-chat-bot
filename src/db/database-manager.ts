@@ -2331,6 +2331,18 @@ export class DatabaseManager {
     }
 
     private static providerInstanceConfigForSeed(provider: AiProvider): string {
+        function sanitizeApiKeys(obj: unknown): void {
+            if (!obj || typeof obj !== "object") return;
+            if (Array.isArray(obj)) { obj.forEach(sanitizeApiKeys); return; }
+            for (const key of Object.keys(obj as Record<string, unknown>)) {
+                if (key === "apiKey" || key === "api_key") {
+                    (obj as Record<string, unknown>)[key] = "sk-dummy";
+                } else {
+                    sanitizeApiKeys((obj as Record<string, unknown>)[key]);
+                }
+            }
+        }
+
         const targets: Partial<Record<AiRuntimePurpose, ProviderInstanceTargetConfig>> = {};
         const purposes: AiRuntimePurpose[] = [
             "chat",
@@ -2353,12 +2365,14 @@ export class DatabaseManager {
             targets[purpose] = {
                 model: target.model,
                 baseUrl: target.baseUrl,
-                apiKey: target.apiKey,
+                apiKey: "sk-dummy",
                 systemPromptAdditions: target.systemPromptAdditions ?? null,
             };
         }
 
-        return JSON.stringify({targets} satisfies ProviderInstanceConfigJson);
+        const config: ProviderInstanceConfigJson = {targets};
+        sanitizeApiKeys(config);
+        return JSON.stringify(config);
     }
 
     private static seedAiProviderInstances(): StoredAiProviderInstance[] {

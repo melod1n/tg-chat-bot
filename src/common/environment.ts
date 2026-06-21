@@ -168,7 +168,7 @@ const StartupEnvSchema = z.object({
 
 const RuntimeEnvSchema = z.object({
     CREATOR_ID: requiredPositiveIntSchema(),
-    BOT_PREFIX: stringWithDefaultSchema(""),
+    BOT_PREFIXES: optionalStringSchema,
     CHAT_IDS_WHITELIST: optionalStringSchema,
     ONLY_FOR_CREATOR_MODE: booleanWithDefaultSchema(false),
     ENABLE_UNSAFE_EVAL: booleanWithDefaultSchema(false),
@@ -292,7 +292,7 @@ export class Environment {
     static ADMIN_IDS: Set<number> = new Set<number>();
     static MUTED_IDS: Set<number> = new Set<number>();
     static CHAT_IDS_WHITELIST: Set<number> = new Set<number>();
-    static BOT_PREFIX: string = "";
+    static BOT_PREFIXES: string[] = [];
     static CREATOR_ID: number = 0;
     static IS_DOCKER: boolean = false;
     static DATA_PATH: string = "data";
@@ -1181,6 +1181,10 @@ export class Environment {
         randomString: "/randomString",
         settings: "/settings",
         shutdown: "/shutdown",
+        skill: "/skill <name>",
+        skills: "/skills [query]",
+        persona: "/persona <name>",
+        personas: "/personas",
         speechToText: "/stt",
         start: "/start",
         systemInfo: "/systemInfo",
@@ -1190,6 +1194,7 @@ export class Environment {
         transliteration: "/tr [text or reply]",
         unban: "/unban [reply]",
         unignore: "/unignore",
+        unskill: "/unskill [name]",
         uptime: "/uptime",
         whatBetter: "/what better [a] or [b]",
         when: "/when [value]",
@@ -1234,6 +1239,10 @@ export class Environment {
             randomString: this.text("commandDescriptions.randomString", "literally random string (up to 4096 symbols)"),
             settings: this.text("commandDescriptions.settings", "User settings"),
             shutdown: this.text("commandDescriptions.shutdown", "Self-destruction sequence for bot (shutdown)"),
+            skill: this.text("commandDescriptions.skill", "Activate a skill by name"),
+            skills: this.text("commandDescriptions.skills", "List or search available skills"),
+            persona: this.text("commandDescriptions.persona", "Activate a persona by name"),
+            personas: this.text("commandDescriptions.personas", "List available personas"),
             speechToText: this.text("commandDescriptions.speechToText", "Transcribe speech to text"),
             start: this.text("commandDescriptions.start", "Start the bot"),
             systemInfo: this.text("commandDescriptions.systemInfo", "System information"),
@@ -1243,6 +1252,7 @@ export class Environment {
             transliteration: this.text("commandDescriptions.transliteration", "Transliteration EN <--> RU"),
             unban: this.text("commandDescriptions.unban", "unban user from chat"),
             unignore: this.text("commandDescriptions.unignore", "Bot will start responding to the user"),
+            unskill: this.text("commandDescriptions.unskill", "Deactivate skills"),
             uptime: this.text("commandDescriptions.uptime", "Bot's uptime"),
             whatBetter: this.text("commandDescriptions.whatBetter", "either a or b randomly (50% chance)"),
             when: this.text("commandDescriptions.when", "random date"),
@@ -1836,6 +1846,58 @@ export class Environment {
         });
     }
 
+    static get getSkillUsageText(): string {
+        return this.text("getSkillUsageText", "Usage: /skill <name>\nUse /skills to see available skills.");
+    }
+
+    static getSkillActivatedText(name: string, description: string): string {
+        return this.text("getSkillActivatedText", "✅ Skill *{name}* activated.\n\n{description}", {name, description});
+    }
+
+    static getSkillAlreadyActiveText(name: string): string {
+        return this.text("getSkillAlreadyActiveText", "⚠️ Skill *{name}* is already active.", {name});
+    }
+
+    static getSkillNotFoundText(name: string): string {
+        return this.text("getSkillNotFoundText", "❌ Skill *{name}* not found.", {name});
+    }
+
+    static getSkillSuggestionsText(suggestions: string): string {
+        return this.text("getSkillSuggestionsText", "Did you mean:\n{suggestions}", {suggestions});
+    }
+
+    static get getSkillsListHeaderText(): string {
+        return this.text("getSkillsListHeaderText", "*Available skills:*");
+    }
+
+    static get getSkillsCategoryPrefix(): string {
+        return this.text("getSkillsCategoryPrefix", "📁");
+    }
+
+    static get getSkillsEmptyText(): string {
+        return this.text("getSkillsEmptyText", "No skills available.");
+    }
+
+    static getSkillsSearchEmptyText(query: string): string {
+        return this.text("getSkillsSearchEmptyText", "No skills found for *{query}*.", {query});
+    }
+
+    static get getSkillsFooterText(): string {
+        return this.text("getSkillsFooterText", "Use /skill \\<name\\> to activate a skill");
+    }
+
+    static get getUnskillAllText(): string {
+        return this.text("getUnskillAllText", "✅ All skills deactivated.");
+    }
+
+    static getUnskillOneText(name: string): string {
+        return this.text("getUnskillOneText", "✅ Skill *{name}* deactivated.", {name});
+    }
+
+    static getUnskillNotActiveText(name: string): string {
+        return this.text("getUnskillNotActiveText", "⚠️ Skill *{name}* is not active.", {name});
+    }
+
     static getPingReportText(
         telegramPingMs: string,
         apiPingMs: string,
@@ -1979,7 +2041,10 @@ export class Environment {
 
     private static applyRuntimeEnv(env: RuntimeEnv): void {
         Environment.CHAT_IDS_WHITELIST = Environment.parseNumberSet(env.CHAT_IDS_WHITELIST);
-        Environment.BOT_PREFIX = env.BOT_PREFIX;
+        Environment.BOT_PREFIXES = (env.BOT_PREFIXES ?? "")
+            .split(",")
+            .map(s => s.trim())
+            .filter(Boolean);
         Environment.CREATOR_ID = env.CREATOR_ID;
         Environment.ONLY_FOR_CREATOR_MODE = env.ONLY_FOR_CREATOR_MODE;
         Environment.ENABLE_UNSAFE_EVAL = env.ENABLE_UNSAFE_EVAL;

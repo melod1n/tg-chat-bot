@@ -6,6 +6,7 @@ import {UserRequestPipeline} from "./user-request-pipeline/pipeline.js";
 import type {UserRequestPipelineState, UserRequestPipelineStage} from "./user-request-pipeline/types.js";
 import type {PipelineStageName} from "./user-request-pipeline/types.js";
 import {getProviderAdapter} from "./provider-adapters.js";
+import {skillRegistry} from "../skills/registry.js";
 import type {AiDownloadedFile} from "./telegram-attachments.js";
 import type {TelegramStreamMessage} from "./telegram-stream-message.js";
 import type {PreparedUnifiedAiRequest} from "./unified-ai-request-pipeline.js";
@@ -322,12 +323,27 @@ export async function runUnifiedAiResponsePipeline(params: {
         {
             name: "tool_rank",
             async run() {
-                const availableTools = adapter.rankTools(config, {
+                let availableTools = adapter.rankTools(config, {
                     forCreator: options.msg.from?.id === Environment.CREATOR_ID,
                     vectorStoreIds: prepared.preparedDocumentRag?.provider === AiProvider.OPENAI || prepared.preparedDocumentRag?.provider === AiProvider.OPENAI_COMPATIBLE
                         ? prepared.preparedDocumentRag.vectorStoreIds
                         : [],
                 });
+
+                // Filter out skill-gated tools that aren't matched by active skills
+                const activeSkillTools = prepared.toolContext.activeSkillToolNames;
+                const gatedToolNames = skillRegistry.getGatedToolNames();
+                if (gatedToolNames.size > 0 && activeSkillTools) {
+                    const activeSet = new Set(activeSkillTools);
+                    const before = availableTools.length;
+                    availableTools = availableTools.filter(tool => {
+                        const names = allToolSchemaNames([tool]);
+                        const isGated = names.some(name => gatedToolNames.has(name));
+                        if (!isGated) return true;
+                        return names.some(name => activeSet.has(name));
+                    });
+
+                }
 
                 const rankResult = await runToolRankStage({
                     provider: options.provider,
@@ -556,7 +572,9 @@ export async function runUnifiedAiResponsePipeline(params: {
                 });
             }
 
-            const notification = await fallbackNotifier.notify(state.requestId, decision);
+            const notification = decision.action === "fail_request"
+                ? { notified: false }
+                : await fallbackNotifier.notify(state.requestId, decision);
             state.audit.push({
                 stage: decision.stage,
                 status: "fallback",

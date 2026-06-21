@@ -1242,34 +1242,39 @@ export function toolResourceKeys(toolCall: ToolCallData, userId?: number | undef
     const pathValue = typeof args.path === "string" ? args.path : undefined;
     const sourcePath = typeof args.sourcePath === "string" ? args.sourcePath : undefined;
     const targetPath = typeof args.targetPath === "string" ? args.targetPath : undefined;
-    const memoryScope = toolCall.name.endsWith("_user_info") ? "user"
-        : toolCall.name.endsWith("_system_info") ? "system"
-            : undefined;
-
     switch (toolCall.name) {
-        case "read_user_info":
-        case "read_system_info":
+        case "manage_memory": {
+            const memAction = typeof args.action === "string" ? args.action : undefined;
+            if (memAction === "read") return [];
+            const memScope = typeof args.scope === "string" ? args.scope : undefined;
+            return userId && memScope ? [`memory:${userId}:${memScope}`] : [];
+        }
+        case "manage_personas": {
+            const pAction = typeof args.action === "string" ? args.action : undefined;
+            if (pAction === "list" || pAction === "get") return [];
+            return userId ? [`persona:${userId}`] : [];
+        }
         case "get_datetime":
         case "web_search":
         case "get_weather":
-        case "read_file":
-        case "list_directory":
             return [];
-        case "add_user_info":
-        case "add_system_info":
-        case "remove_user_info":
-        case "remove_system_info":
-        case "replace_user_info":
-        case "replace_system_info":
-            return userId && memoryScope ? [`memory:${userId}:${memoryScope}`] : [];
-        case "create_file":
-        case "create_directory":
-        case "update_file":
-        case "delete_path":
-            return [`file:${pathValue ?? "*"}`];
-        case "copy_path":
-        case "rename_path":
-            return [`file:${sourcePath ?? "*"}`, `file:${targetPath ?? "*"}`];
+        case "manage_files": {
+            const action = typeof args.action === "string" ? args.action : undefined;
+            // Read-only actions: no lock needed
+            if (action === "read" || action === "list" || action === "search") {
+                return [];
+            }
+            // Copy/move: lock both source and target
+            if (action === "copy" || action === "move") {
+                return [`file:${sourcePath ?? "*"}`, `file:${targetPath ?? "*"}`];
+            }
+            // Write/mutate actions with a path: lock the specific file
+            if (action === "create" || action === "update" || action === "edit" || action === "mkdir" || action === "delete" || action === "begin_write" || action === "send") {
+                return [`file:${pathValue ?? "*"}`];
+            }
+            // Chunk write operations (write_chunk, finish_write, cancel_write) and unknown: lock all files
+            return [`file:*`];
+        }
         case "local_shell_execute":
             return ["shell:*"];
         default:

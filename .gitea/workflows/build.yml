@@ -10,7 +10,7 @@ env:
 
 jobs:
   build:
-    runs-on: node26-docker
+    runs-on: node24-docker
 
     steps:
       - uses: actions/checkout@v4

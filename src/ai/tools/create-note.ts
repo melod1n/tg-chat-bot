@@ -1,8 +1,9 @@
 import type {AiTool} from "../tool-types.js";
 import path from "node:path";
 import {readFile, writeFile} from "node:fs/promises";
-import {NOTES_HEADER, notesDir, notesRootFile} from "../../index.js";
+import {NOTES_HEADER, notesRootFile} from "../../index.js";
 import {asNonEmptyString} from "./utils.js";
+import {buildSafeNoteFilePath} from "./notes.js";
 import fs from "node:fs";
 import {toolsLogger} from "./tool-logger.js";
 import type {AiJsonObject} from "../tool-types.js";
@@ -51,12 +52,19 @@ export async function createNote(
     }
     const title = asNonEmptyString(args?.title) ?? fileName;
 
+    if (fileName.trim().includes("index")) {
+        return {success: false, error: "It is forbidden to access `index.md`"};
+    }
+
     const content = asNonEmptyString(args?.content) ?? "";
     if (!content.trim().length) {
         return {success: false, error: "No content provided"};
     }
 
-    const newFilePath = path.join(notesDir, fileName.endsWith(".md") ? fileName : fileName + ".md");
+    const newFilePath = buildSafeNoteFilePath(fileName);
+    if (!newFilePath) {
+        return {success: false, error: "Invalid file name"};
+    }
     const linkMarkdown = `* [${title}](${path.relative(path.dirname(notesRootFile), newFilePath)})`;
 
     try {

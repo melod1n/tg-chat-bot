@@ -16,7 +16,7 @@ import {aiLog, aiLogDuration, aiLogMessageIdentity, aiLogProviderTarget, aiLogTo
 import {getProviderAdapter} from "./provider-adapters.js";
 import {runToolRankStage} from "./tool-rank-stage.js";
 import {ensureToolsSelected} from "./tool-mappers.js";
-import {MEMORY_TOOL_NAMES} from "./tools/user-memory.js";
+import {MANAGE_MEMORY_NAME} from "./tools/user-memory.js";
 
 import {allToolSchemaNames, dedupeToolCalls, DEFAULT_OLLAMA_CONTEXT_SIZE, isOllamaModelActive, isRecord, MAX_OLLAMA_CONTEXT_SIZE, MAX_TOOL_ROUNDS, MIN_OLLAMA_CONTEXT_SIZE, roundStatus, safeJsonParseObject} from "./unified-ai-runner.shared.js";
 import type {RuntimeConfigSnapshot, Think, ToolCallData, ToolExecutionMemory} from "./unified-ai-runner.shared.js";
@@ -25,11 +25,12 @@ import {decideToolLoopContinuation} from "./tool-loop-control.js";
 import {runToolLoopRounds} from "./tool-loop-runner.js";
 import {runSingleModelRequest} from "./model-call-stage.js";
 import {getToolPrompts} from "./tools/registry.js";
-import {GetNoteFileResultSchema} from "./tools/notes.js";
-import type {GetNoteFileResult} from "./tools/notes.js";
+import {GetNoteFileResultSchema} from "./tools/manage-notes.js";
+import type {GetNoteFileResult} from "./tools/manage-notes.js";
 import {getModelCapabilities} from "./provider-model-runtime.js";
 import {AiProvider} from "../model/ai-provider.js";
 import type {Message} from "typescript-telegram-bot-api";
+import {skillRegistry} from "../skills/registry.js";
 
 export async function runOllama(
     msg: Message,
@@ -173,7 +174,20 @@ export async function runOllama(
 
             let activeToolNames: string[] = [];
             if ((await getModelCapabilities(AiProvider.OLLAMA, model, "tools"))?.tools?.supported) {
-                const availableOllamaTools: Tool[] = adapter.rankTools(config, {forCreator: msg.from?.id === Environment.CREATOR_ID}) as Tool[];
+                let availableOllamaTools: Tool[] = adapter.rankTools(config, {forCreator: msg.from?.id === Environment.CREATOR_ID}) as Tool[];
+
+                // Filter out skill-gated tools not matched by active skills
+                const activeSkillTools = toolContext.activeSkillToolNames;
+                const gatedToolNames = skillRegistry.getGatedToolNames();
+                if (gatedToolNames.size > 0 && activeSkillTools) {
+                    const activeSet = new Set(activeSkillTools);
+                    availableOllamaTools = availableOllamaTools.filter(tool => {
+                        const names = allToolSchemaNames([tool]);
+                        const isGated = names.some(name => gatedToolNames.has(name));
+                        if (!isGated) return true;
+                        return names.some(name => activeSet.has(name));
+                    });
+                }
 
                 aiLog("debug", "ollama.tools.available", {
                     round,
@@ -192,7 +206,7 @@ export async function runOllama(
                     signal,
                 });
 
-                const filteredTools = [...new Set(ensureToolsSelected(availableOllamaTools, rankResult.filteredTools as Tool[], MEMORY_TOOL_NAMES) as Tool[])];
+                const filteredTools = [...new Set(ensureToolsSelected(availableOllamaTools, rankResult.filteredTools as Tool[], [MANAGE_MEMORY_NAME]) as Tool[])];
                 activeToolNames = filteredTools.map(t => t.function.name ?? "");
                 if (filteredTools.length > 0) {
                     request.tools = [...filteredTools];

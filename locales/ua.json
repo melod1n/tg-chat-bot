@@ -208,6 +208,19 @@
   "getWhenPrefixText": "через ",
   "getWhenPluralUnitText": "{unit}",
   "getWhenDurationText": "{prefix}{value} {unit}",
+  "getSkillActivatedText": "✅ Скіл *{name}* активовано.\n\n{description}",
+  "getSkillAlreadyActiveText": "⚠️ Скіл *{name}* вже активний.",
+  "getSkillNotFoundText": "❌ Скіл *{name}* не знайдено.",
+  "getSkillSuggestionsText": "Можливо, ви мали на увазі:\n{suggestions}",
+  "getSkillUsageText": "Використання: /skill <name>\nВикористовуйте /skills для перегляду доступних скілів.",
+  "getSkillsListHeaderText": "*Доступні скіли:*",
+  "getSkillsCategoryPrefix": "📁",
+  "getSkillsEmptyText": "Немає доступних скілів.",
+  "getSkillsSearchEmptyText": "Скіли для *{query}* не знайдено.",
+  "getSkillsFooterText": "Використовуйте /skill \\<name\\> для активації скіла",
+  "getUnskillAllText": "✅ Усі скіли деактивовано.",
+  "getUnskillOneText": "✅ Скіл *{name}* деактивовано.",
+  "getUnskillNotActiveText": "⚠️ Скіл *{name}* не активний.",
   "commandDescriptions": {
     "aiRequests": "Показати останні AI-запити",
     "aiAudit": "Показати аудит AI-запиту та артефакти",
@@ -224,6 +237,9 @@
     "quote": "Створити цитату з тексту",
     "choice": "Вибрати випадкове значення",
     "coin": "Орел або решка",
-    "when": "випадкова дата"
+    "when": "випадкова дата",
+    "skill": "Активувати скіл за назвою",
+    "skills": "Список або пошук доступних скілів",
+    "unskill": "Деактивувати активні скіли"
   }
 }

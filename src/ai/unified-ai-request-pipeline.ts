@@ -22,6 +22,11 @@ import {appendTranscriptToChatMessages, collectTextMessages, initialStatus, prov
 import type {RuntimeConfigSnapshot, UnifiedRunOptions} from "./unified-ai-runner.shared.js";
 import {aiLog} from "../logging/ai-logger.js";
 import {isTranscribableAudioDownload} from "./speech-to-text.js";
+import {skillContext} from "../skills/context.js";
+import {skillRegistry} from "../skills/registry.js";
+import {loadActiveSkills, saveActiveSkills} from "../persistence/user-skill-state.js";
+import {personaContext, loadActivePersona} from "../personas/context.js";
+import {personaRegistry} from "../personas/registry.js";
 
 export type PreparedUnifiedAiRequest = {
     chatMessages: Array<OpenAIChatMessage | MistralChatMessage | ChatMessage>;
@@ -140,6 +145,99 @@ export async function prepareUnifiedAiRequestPipeline(params: {
                 prepared.imageCount = collected.imageCount;
                 prepared.firstRoundStatus = initialStatus(replyChainDownloads, prepared.imageCount);
                 prepared.toolContext = toolRuntimeContextFromDownloads(replyChainDownloads);
+                prepared.toolContext.activeSkillToolNames = [];
+                let matchedSkillNames: string[] = [];
+
+                // Load per-user skills from disk (lazy, once per user)
+                if (options.msg.from?.id) {
+                    const userId = options.msg.from.id;
+                    await skillRegistry.loadUserSkillsFromDisk(userId);
+                    
+                    // Restore persisted active skill state ONLY on cold start
+                    // (when user hasn't manually changed skills this session)
+                    if (!skillContext.isManuallyControlled(userId)) {
+                        const persisted = await loadActiveSkills(userId);
+                        if (persisted.size > 0) {
+                            // Validate: only activate skills that still exist on disk
+                            const names = [...persisted].filter(name =>
+                                skillRegistry.get(name) || skillRegistry.getUserSkill(userId, name),
+                            );
+                            if (names.length > 0) {
+                                skillContext.loadPersistedState(userId, names);
+                                
+                            }
+                            // Clean up deleted skills from persisted state
+                            if (names.length !== persisted.size) {
+                                saveActiveSkills(userId, new Set(names)).catch(() => {});
+                            }
+                        } else {
+                            // First run (no persisted state): auto-activate all per-user skills
+                            const userSkills = skillRegistry.getUserSkills(userId);
+                            if (userSkills.length > 0) {
+                                const names = userSkills.map(s => s.frontmatter.name);
+                                skillContext.loadPersistedState(userId, names);
+                                saveActiveSkills(userId, new Set(names)).catch(() => {});
+                            }
+                        }
+                    }
+
+                    // Load per-user personas from disk
+                    await personaRegistry.loadUserPersonasFromDisk(userId);
+                    // Restore active persona from disk ONLY on cold start
+                    // (when user hasn't manually changed persona this session)
+                    if (!personaContext.isManuallyControlled(userId)) {
+                        const activePersona = await loadActivePersona(userId);
+                        if (activePersona) {
+                            personaContext.loadPersistedState(userId, activePersona);
+                        }
+                    }
+
+                    // Match skill triggers against user message for skill/tool gating
+                    const userText = (options.text || "").toLowerCase();
+                    const activeSkills = skillContext.getActive(userId);
+                    const matchedToolNames: string[] = [];
+                    const matchedNames: string[] = [];
+                    for (const active of activeSkills) {
+                        const skill = skillRegistry.get(active.skillName) ?? skillRegistry.getUserSkill(userId, active.skillName);
+                        if (!skill) continue;
+                        const triggers = Array.isArray(skill.frontmatter.triggers)
+                            ? skill.frontmatter.triggers.map(t => t.trim().toLowerCase()).filter(Boolean)
+                            : [];
+                        const matches = triggers.length === 0 || triggers.some(trigger => userText.includes(trigger));
+                        if (!matches) continue;
+                        matchedNames.push(active.skillName);
+                        if (skill.tools.length > 0) {
+                            matchedToolNames.push(...skill.tools);
+                        }
+                    }
+                    matchedSkillNames = [...new Set(matchedNames)];
+                    prepared.toolContext.activeSkillToolNames = [...new Set(matchedToolNames)];
+                }
+
+                // Inject active persona into system message (REPLACES base system prompt)
+                if (options.msg.from?.id && prepared.chatMessages.length > 0) {
+                    const systemMsg = prepared.chatMessages[0] as {role: string; content: string};
+                    if (systemMsg && systemMsg.role === "system") {
+                        const personaContent = personaContext.getActivePersonaContent(options.msg.from.id);
+                        if (personaContent) {
+                            // Persona replaces the entire system prompt
+                            systemMsg.content = personaContent;
+                        }
+                    }
+                }
+
+                // Inject matched active skill content (appended after persona or system prompt)
+                if (options.msg.from?.id && matchedSkillNames.length > 0) {
+                    const skillContent = skillContext.getActiveSkillContent(options.msg.from.id, skillRegistry, matchedSkillNames);
+                    if (skillContent && prepared.chatMessages.length > 0) {
+                        const systemMsg = prepared.chatMessages[0] as {role: string; content: string};
+                        if (systemMsg && systemMsg.role === "system") {
+                            systemMsg.content = systemMsg.content
+                                ? systemMsg.content + "\n\n" + skillContent
+                                : skillContent;
+                        }
+                    }
+                }
 
                 return {
                     stage: "collect_conversation_context",

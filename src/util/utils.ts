@@ -68,6 +68,8 @@ import {
     uniqueStoredAttachments
 } from "../common/stored-attachment-utils.js";
 import {runTelegramMessageAttachmentPipeline} from "../ai/user-request-pipeline/telegram-message-stages.js";
+import {personaContext} from "../personas/context.js";
+import {personaRegistry} from "../personas/registry.js";
 
 const imageProcessingSemaphore = new AsyncSemaphore(2);
 const fileWriteLocks = new KeyedAsyncLock();
@@ -643,11 +645,24 @@ export function escapeHtml(input: string): string {
     return HtmlUtils.escape(input);
 }
 
-export function cutPrefixes(msg: Message | StoredMessage | string | null): string | null {
+function getEffectivePrefixes(userId?: number): string[] {
+    if (userId) {
+        const activeName = personaContext.getActive(userId);
+        if (activeName) {
+            const persona = personaRegistry.get(activeName) ?? personaRegistry.getUserPersona(userId, activeName);
+            if (persona && Array.isArray(persona.frontmatter.bot_prefixes) && persona.frontmatter.bot_prefixes.length > 0) {
+                return persona.frontmatter.bot_prefixes as string[];
+            }
+        }
+    }
+    return Environment.BOT_PREFIXES;
+}
+
+export function cutPrefixes(msg: Message | StoredMessage | string | null, userId?: number): string | null {
     if (!msg) return null;
     const chatCommands = commands.filter(c => c instanceof ChatCommand);
 
-    const prefixes = Environment.BOT_PREFIX ? [Environment.BOT_PREFIX] : [];
+    const prefixes = [...getEffectivePrefixes(userId)];
     const pushPrefix = (c: string) => {
         prefixes.push(`/${c}@${botUser.username}`);
         prefixes.push(`/${c}`);
@@ -1560,6 +1575,35 @@ async function processProviderInstanceAdminReply(msg: Message): Promise<boolean>
         case "configJson":
             update.configJson = String(normalized);
             break;
+        case "baseUrl": {
+            // Store baseUrl inside configJson targets for all purposes
+            const existing = JSON.parse(instance.configJson ?? "{}");
+            if (!existing.targets) existing.targets = {};
+            for (const purpose of ["chat", "image", "embedding", "speech_to_text", "text_to_speech", "tool_ranking"]) {
+                if (!existing.targets[purpose]) existing.targets[purpose] = {};
+                existing.targets[purpose].baseUrl = normalized === null ? undefined : normalized;
+            }
+            update.configJson = JSON.stringify(existing);
+            break;
+        }
+        case "model": {
+            // Store model in configJson targets.chat.model
+            const existing = JSON.parse(instance.configJson ?? "{}");
+            if (!existing.targets) existing.targets = {};
+            if (!existing.targets.chat) existing.targets.chat = {};
+            existing.targets.chat.model = normalized as string;
+            update.configJson = JSON.stringify(existing);
+            break;
+        }
+        case "apiKey": {
+            // Store apiKey in configJson targets.chat.apiKey
+            const existing = JSON.parse(instance.configJson ?? "{}");
+            if (!existing.targets) existing.targets = {};
+            if (!existing.targets.chat) existing.targets.chat = {};
+            existing.targets.chat.apiKey = normalized as string;
+            update.configJson = JSON.stringify(existing);
+            break;
+        }
     }
 
     const updated = await DatabaseManager.updateAiProviderInstance(prompt.providerInstanceId, update);
@@ -1741,10 +1785,17 @@ export async function processNewMessage(msg: Message, isGuest?: boolean): Promis
             return;
         }
 
-        const hasConfiguredPrefix = Environment.BOT_PREFIX.length > 0;
-        const startsWithPrefix = hasConfiguredPrefix && cmdText.toLowerCase().startsWith(Environment.BOT_PREFIX.toLowerCase());
-        const messageWithoutPrefix = startsWithPrefix ? cmdText.substring(Environment.BOT_PREFIX.length).trim() : cmdText.trim();
+        const effectivePrefixes = getEffectivePrefixes(msg.from?.id);
+        const hasConfiguredPrefix = effectivePrefixes.length > 0;
+        const matchingPrefix = hasConfiguredPrefix
+            ? effectivePrefixes.find(p => cmdText.toLowerCase().startsWith(p.toLowerCase()))
+            : undefined;
+        const startsWithPrefix = matchingPrefix !== undefined;
+        const messageWithoutPrefix = startsWithPrefix
+            ? cmdText.substring(matchingPrefix!.length).trim()
+            : cmdText.trim();
 
+        // If message is ONLY a prefix (nothing after), show help/prefix response
         if (startsWithPrefix && messageWithoutPrefix.length === 0) {
             const prefixResponse = new PrefixResponse();
             if (await checkRequirements(prefixResponse, msg)) {
@@ -1755,6 +1806,7 @@ export async function processNewMessage(msg: Message, isGuest?: boolean): Promis
 
         const textToCheck = startsWithPrefix ? messageWithoutPrefix : cmdText;
 
+        // In group chats, require prefix, mention, reply-to-bot, or voice-like attachment
         if (msg.chat.type !== "private") {
             if (Environment.ONLY_FOR_CREATOR_MODE && from.id !== Environment.CREATOR_ID) {
                 return;
@@ -1766,6 +1818,8 @@ export async function processNewMessage(msg: Message, isGuest?: boolean): Promis
                 const mention = msg.text?.slice(entity.offset, entity.offset + entity.length) ?? msg.caption?.slice(entity.offset, entity.offset + entity.length) ?? "";
                 return mention.toLowerCase() === `@${botUser.username?.toLowerCase()}`;
             });
+
+            const hasVoiceLikeAttachment = msg.voice || msg.video_note || msg.audio || msg.video;
 
             if (!isReplyToBot && !hasPrefix && !hasBotMention && !hasVoiceLikeAttachment) {
                 messageLogger.debug("message.skipped.not_addressed", {chatId: msg.chat.id, messageId: msg.message_id});

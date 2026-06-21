@@ -4,7 +4,7 @@ import {AiProvider} from "../../model/ai-provider.js";
 import {Environment} from "../../common/environment.js";
 import {createMistralClient, createOllamaClient, createOpenAiClient, resolveOptionalAiRuntimeTarget} from "../ai-runtime-target.js";
 import type {AiRuntimeTarget} from "../ai-runtime-target.js";
-import type {AiTool} from "../tool-types.js";
+import type {AiJsonObject, AiTool} from "../tool-types.js";
 import {toolsLogger} from "./tool-logger.js";
 import {asNonEmptyString} from "./utils.js";
 
@@ -56,154 +56,77 @@ function extractMistralText(content: unknown): string {
         .join("");
 }
 
-export type MemoryToolName =
-    | "read_user_info"
-    | "read_system_info"
-    | "add_user_info"
-    | "add_system_info"
-    | "remove_user_info"
-    | "remove_system_info"
-    | "replace_user_info"
-    | "replace_system_info"
-    | "delete_user_info"
-    | "delete_system_info";
+export const MANAGE_MEMORY_NAME = "manage_memory";
 
-export const MEMORY_TOOL_NAMES: MemoryToolName[] = [
-    "read_user_info",
-    "read_system_info",
-    "add_user_info",
-    "add_system_info",
-    "remove_user_info",
-    "remove_system_info",
-    "replace_user_info",
-    "replace_system_info",
-    "delete_user_info",
-    "delete_system_info",
-];
-
-type MemoryToolSpec = {
-    name: MemoryToolName;
-    scope: MemoryScope;
-    kind: "read" | "write" | "delete";
-    action?: MemoryAction;
-    description: string;
-    prompt: string;
+export const manageMemoryTool: AiTool = {
+    type: "function",
+    function: {
+        name: MANAGE_MEMORY_NAME,
+        description: "Manage persistent per-user memory. user.md stores facts about the user. system.md stores facts/instructions about the assistant. All files kept at or below 1000 characters.",
+        parameters: {
+            type: "object",
+            properties: {
+                action: {
+                    type: "string",
+                    enum: ["read", "add", "remove", "replace", "delete"],
+                    description: "Action: read=view current memory, add=append new fact, remove=delete a specific fragment, replace=overwrite entire file, delete=remove file entirely."
+                },
+                scope: {
+                    type: "string",
+                    enum: ["user", "system"],
+                    description: "Memory scope: user=user.md (facts about the user), system=system.md (facts/instructions about the assistant)."
+                },
+                content: {
+                    type: "string",
+                    description: "Text content. Required for add (new fact to append), remove (exact fragment to delete), replace (new full content). Not needed for read or delete."
+                }
+            },
+            required: ["action", "scope"]
+        }
+    }
 };
 
-const MEMORY_TOOL_SPECS: MemoryToolSpec[] = [
-    {
-        name: "read_user_info",
-        scope: "user",
-        kind: "read",
-        description: "Read persistent user memory from user.md.",
-        prompt: "Use when you need to inspect remembered user facts before editing or answering.",
-    },
-    {
-        name: "read_system_info",
-        scope: "system",
-        kind: "read",
-        description: "Read persistent assistant memory from system.md.",
-        prompt: "Use when you need to inspect remembered assistant instructions before editing or answering.",
-    },
-    {
-        name: "add_user_info",
-        scope: "user",
-        kind: "write",
-        action: "add",
-        description: "Append a durable fact about the user to user.md.",
-        prompt: `Use for new user facts, preferences, identity details, and profile information. Keep the result at or below ${USER_MEMORY_MAX_CHARS} characters.`,
-    },
-    {
-        name: "add_system_info",
-        scope: "system",
-        kind: "write",
-        action: "add",
-        description: "Append a durable instruction about the assistant to system.md.",
-        prompt: `Use for new assistant identity, style, or behavior instructions. Keep the result at or below ${USER_MEMORY_MAX_CHARS} characters.`,
-    },
-    {
-        name: "remove_user_info",
-        scope: "user",
-        kind: "write",
-        action: "remove",
-        description: "Remove a specific user fact or fragment from user.md.",
-        prompt: `Use when the user asks to forget something about themselves. Keep the result at or below ${USER_MEMORY_MAX_CHARS} characters.`,
-    },
-    {
-        name: "remove_system_info",
-        scope: "system",
-        kind: "write",
-        action: "remove",
-        description: "Remove a specific assistant instruction or fragment from system.md.",
-        prompt: `Use when the user asks to forget something about the assistant. Keep the result at or below ${USER_MEMORY_MAX_CHARS} characters.`,
-    },
-    {
-        name: "replace_user_info",
-        scope: "user",
-        kind: "write",
-        action: "replace",
-        description: "Replace user.md completely with a new compact version.",
-        prompt: `Use when the user wants to overwrite all remembered user info, such as "forget everything about me and remember only this". Keep the result at or below ${USER_MEMORY_MAX_CHARS} characters.`,
-    },
-    {
-        name: "replace_system_info",
-        scope: "system",
-        kind: "write",
-        action: "replace",
-        description: "Replace system.md completely with a new compact version.",
-        prompt: `Use when the user wants to overwrite all remembered assistant info or instructions. Keep the result at or below ${USER_MEMORY_MAX_CHARS} characters.`,
-    },
-    {
-        name: "delete_user_info",
-        scope: "user",
-        kind: "delete",
-        description: "Delete the user memory file user.md.",
-        prompt: "Use when the user asks to delete all remembered user info and remove the memory file entirely.",
-    },
-    {
-        name: "delete_system_info",
-        scope: "system",
-        kind: "delete",
-        description: "Delete the assistant memory file system.md.",
-        prompt: "Use when the user asks to delete all remembered assistant info and remove the memory file entirely.",
-    },
-];
+export async function executeManageMemory(args: AiJsonObject & { userId?: number }, context?: MemoryRuntimeContext): Promise<MemoryOperationResult> {
+    const userId = typeof args?.userId === "number" ? args.userId : undefined;
+    if (!userId) return { success: false, scope: "user", error: "Missing userId" };
 
-export const memoryToolPrompt = [
-    "Use the memory tools to manage persistent per-user memory.",
-    "- `read_*` shows the current file content before editing.",
-    "- `user.md` stores durable facts about the user.",
-    "- `system.md` stores durable facts/instructions about the assistant itself.",
-    "- `add_*` appends a new fact or instruction.",
-    "- `remove_*` removes a specific fact or fragment.",
-    "- `replace_*` rewrites the whole file when the user wants to overwrite memory.",
-    "- `delete_*` removes the file entirely.",
-    `- Keep each file at or below ${USER_MEMORY_MAX_CHARS} characters.`,
-].join("\n");
+    const action = asNonEmptyString(args?.action);
+    const scope = asNonEmptyString(args?.scope) as MemoryScope | undefined;
+    if (!scope || (scope !== "user" && scope !== "system")) {
+        return { success: false, scope: "user", error: `Invalid scope: ${scope}. Use "user" or "system".` };
+    }
 
-function createMemoryTool(spec: MemoryToolSpec): AiTool {
-    return {
-        type: "function",
-        function: {
-            name: spec.name,
-            description: spec.description,
-            parameters: {
-                type: "object",
-                properties: spec.kind === "read" || spec.kind === "delete" ? {} : {
-                    content: {
-                        type: "string",
-                        description: spec.action === "remove"
-                            ? "Exact text or fragment to remove from memory."
-                            : "Text to append or replace in memory.",
-                    },
-                },
-                required: spec.kind === "read" || spec.kind === "delete" ? [] : ["content"],
-            },
-        },
-    } satisfies AiTool;
+    switch (action) {
+        case "read":
+            return readUserMemory(userId, scope);
+        case "delete":
+            return deleteUserMemory(userId, scope);
+        case "add":
+        case "remove":
+        case "replace":
+            return updateUserMemory({
+                userId,
+                scope,
+                action: action as MemoryAction,
+                content: typeof args?.content === "string" ? args.content : undefined,
+                context,
+            });
+        default:
+            return { success: false, scope, error: `Unknown action: ${action}. Valid: read, add, remove, replace, delete.` };
+    }
 }
 
-export const memoryTools: AiTool[] = MEMORY_TOOL_SPECS.map(createMemoryTool);
+export const manageMemoryToolPrompt = [
+    "Use `manage_memory` to manage persistent per-user memory.",
+    "- `action: \"read\", scope: \"user\"|\"system\"` — view current memory file.",
+    "- `action: \"add\", scope: \"user\"|\"system\", content: \"...\"` — append a new fact.",
+    "- `action: \"remove\", scope: \"user\"|\"system\", content: \"exact text\"` — delete a specific fragment.",
+    "- `action: \"replace\", scope: \"user\"|\"system\", content: \"...\"` — overwrite entire file.",
+    "- `action: \"delete\", scope: \"user\"|\"system\"` — remove the file entirely.",
+    "- `user.md` stores durable facts about the user.",
+    "- `system.md` stores durable facts/instructions about the assistant.",
+    "- Keep each file at or below 1000 characters.",
+].join("\n");
 
 function normalizeUserId(userId: number): number | null {
     return Number.isSafeInteger(userId) && userId > 0 ? userId : null;
@@ -427,13 +350,6 @@ async function finalizeMemoryWrite(params: {
     return {filePath, content: compressed.content, compressed: compressed.compressed};
 }
 
-function findMemoryToolSpec(toolName: string): MemoryToolSpec | undefined {
-    return MEMORY_TOOL_SPECS.find(spec => spec.name === toolName);
-}
-
-function isMemoryWriteTool(spec: MemoryToolSpec): spec is MemoryToolSpec & { kind: "write"; action: MemoryAction } {
-    return spec.kind === "write";
-}
 
 export async function buildUserMemoryPrompt(userId: number | undefined | null): Promise<string | undefined> {
     const normalizedUserId = typeof userId === "number" ? normalizeUserId(userId) : null;
@@ -555,36 +471,6 @@ export async function updateUserMemory(args: {
     } catch (error) {
         return {success: false, scope: args.scope, error: error instanceof Error ? error.message : String(error)};
     }
-}
-
-export async function executeMemoryTool(toolName: MemoryToolName, args: {
-    userId: number;
-    content?: string
-}, context?: MemoryRuntimeContext): Promise<MemoryOperationResult> {
-    const spec = findMemoryToolSpec(toolName);
-    if (!spec) {
-        return {success: false, scope: "user", error: `Unknown memory tool: ${toolName}`};
-    }
-
-    if (spec.kind === "read") {
-        return readUserMemory(args.userId, spec.scope);
-    }
-
-    if (spec.kind === "delete") {
-        return deleteUserMemory(args.userId, spec.scope);
-    }
-
-    if (!isMemoryWriteTool(spec)) {
-        return {success: false, scope: spec.scope, error: `Unsupported memory tool: ${toolName}`};
-    }
-
-    return updateUserMemory({
-        userId: args.userId,
-        scope: spec.scope,
-        action: spec.action,
-        content: args.content,
-        context,
-    });
 }
 
 export async function deleteUserMemory(userId: number, scope: MemoryScope): Promise<MemoryOperationResult> {

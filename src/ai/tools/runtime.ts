@@ -1,6 +1,6 @@
 import {getToolHandlers} from "./registry.js";
 import {normalizeToolArguments} from "./utils.js";
-import {MEMORY_TOOL_NAMES} from "./user-memory.js";
+import {MANAGE_MEMORY_NAME} from "./user-memory.js";
 import type {MemoryRuntimeContext} from "./user-memory.js";
 import {PYTHON_INTERPRETER_TOOL_NAME} from "./python-interpretator.js";
 import type {PythonInterpreterInputFile} from "./python-interpretator.js";
@@ -15,6 +15,8 @@ export type ToolRuntimeContext = {
     pythonInputFiles?: PythonInterpreterInputFile[];
     provider?: AiProvider;
     runtimeTarget?: AiRuntimeTarget;
+    /** Tools gated by active skills matching the current request's triggers. */
+    activeSkillToolNames?: string[];
 } & MemoryRuntimeContext;
 
 function stringifyToolResult(result: AiJsonValue): string {
@@ -32,7 +34,7 @@ function attachRuntimeContext(name: string, args: AiJsonObject, context: ToolRun
         };
     }
 
-    if (MEMORY_TOOL_NAMES.includes(name as (typeof MEMORY_TOOL_NAMES)[number])) {
+    if (name === MANAGE_MEMORY_NAME) {
         return {
             ...args,
             __runtimeContext: {

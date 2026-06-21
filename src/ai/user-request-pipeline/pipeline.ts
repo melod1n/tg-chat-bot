@@ -111,11 +111,11 @@ export class UserRequestPipeline {
                     startedAt,
                     finishedAt: nowIso(),
                     durationMs: durationMs(startedAtMs),
-                    details: {fallbackAction: decision.action},
+                    details: {fallbackAction: decision.action, errorDetail: error instanceof Error && "status" in error ? String((error as any).status) : undefined},
                     error: error instanceof Error ? error.message : String(error),
                 }));
                 if (decision.shouldFailRequest) {
-                    raisePipelineRequestFailure(decision, stageName);
+                    raisePipelineRequestFailure(decision, stageName, error);
                 }
             }
         }

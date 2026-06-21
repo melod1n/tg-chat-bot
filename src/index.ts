@@ -78,6 +78,19 @@ import {AIAudit} from "./commands/ai-audit.js";
 import {AIMetrics} from "./commands/ai-metrics.js";
 import {AIRequests} from "./commands/ai-requests.js";
 import {cleanupStaleRagProviderState} from "./ai/rag-retention.js";
+import {Skill} from "./commands/skill.js";
+import {SkillToggle} from "./callback_commands/skill-toggle.js";
+import {Skills} from "./commands/skills.js";
+import {Unskill} from "./commands/unskill.js";
+import {Persona} from "./commands/persona.js";
+import {Personas} from "./commands/personas.js";
+import {PersonaToggle} from "./callback_commands/persona-toggle.js";
+import {SkillLoader} from "./skills/loader.js";
+import {skillRegistry} from "./skills/registry.js";
+import {skillContext} from "./skills/context.js";
+import {saveActiveSkills} from "./persistence/user-skill-state.js";
+import {personaRegistry} from "./personas/registry.js";
+import {personaContext, loadActivePersona, saveActivePersona} from "./personas/context.js";
 
 process.setUncaughtExceptionCaptureCallback(logError);
 
@@ -117,6 +130,11 @@ export const commands: Command[] = [
     new Debug(),
     new Info(),
     new Settings(),
+    new Skills(),
+    new Skill(),
+    new Unskill(),
+    new Personas(),
+    new Persona(),
     new TextToSpeech(),
     new SpeechToText(),
     new AIRequests(),
@@ -142,6 +160,8 @@ export const callbackCommands: CallbackCommand[] = [
     new AiCancel(),
     new AiRegenerate(),
     new UserSettingsCallback(),
+    new SkillToggle(),
+    new PersonaToggle(),
 ];
 
 if (Environment.OLLAMA_ADDRESS && Environment.OLLAMA_CHAT_MODEL) {
@@ -263,6 +283,34 @@ async function main() {
         }
         return {created};
     }, () => ({directories: dirsToCheck.length}));
+
+    await measureStartupStep("load_skills", async () => {
+        const skillsDir = path.resolve("skills");
+        const loader = new SkillLoader();
+        const loaded = await loader.loadAll(skillsDir);
+        skillRegistry.init(loaded);
+        skillContext.registerEnvironmentGate("file-master", () =>
+            Boolean(Environment.FILE_TOOLS_ROOT_DIR && Environment.ENABLE_FS_TOOLS),
+        );
+
+        // Persist active skills to disk on every toggle
+        skillContext.setPersistenceHook((userId, activeNames) => {
+            saveActiveSkills(userId, activeNames).catch(err =>
+                console.error("Failed to persist active skills:", err),
+            );
+        });
+
+        return {count: loaded.length};
+    }, () => ({}));
+
+    await measureStartupStep("load_personas", async () => {
+        await personaRegistry.init();
+        // Persist active persona to disk on every toggle
+        personaContext.setPersistenceHook((userId, name) => {
+            saveActivePersona(userId, name).catch((err) => console.error("[personas] persist failed", err));
+        });
+        return {count: personaRegistry.list().length};
+    }, () => ({}));
 
     const notesRootFilePath = path.join(notesDir, "index.md");
     await measureStartupStep("prepare_notes_index", () => {

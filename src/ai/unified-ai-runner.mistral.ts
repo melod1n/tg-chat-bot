@@ -8,15 +8,16 @@ import {AiProvider} from "../model/ai-provider.js";
 import {getProviderAdapter} from "./provider-adapters.js";
 import {runToolRankStage} from "./tool-rank-stage.js";
 import {ensureToolsSelected} from "./tool-mappers.js";
-import {MEMORY_TOOL_NAMES} from "./tools/user-memory.js";
+import {MANAGE_MEMORY_NAME} from "./tools/user-memory.js";
 
-import {MAX_TOOL_ROUNDS, roundStatus, StreamingToolCallAccumulator} from "./unified-ai-runner.shared.js";
+import {allToolSchemaNames, MAX_TOOL_ROUNDS, roundStatus, StreamingToolCallAccumulator} from "./unified-ai-runner.shared.js";
 import type {MistralDocumentReference, RuntimeConfigSnapshot, ToolCallData, ToolExecutionMemory} from "./unified-ai-runner.shared.js";
 import {executeToolBatchWithAdapter} from "./tool-batch-runner.js";
 import {decideToolLoopContinuation} from "./tool-loop-control.js";
 import {runToolLoopRounds} from "./tool-loop-runner.js";
 import {runSingleModelRequest} from "./model-call-stage.js";
 import type {Message} from "typescript-telegram-bot-api";
+import {skillRegistry} from "../skills/registry.js";
 
 export async function runMistral(
     msg: Message,
@@ -32,7 +33,20 @@ export async function runMistral(
     const runnerStartedAt = Date.now();
     const mistralAi = createMistralClient(config.mistralChatTarget);
     const adapter = getProviderAdapter(AiProvider.MISTRAL);
-    const availableTools = adapter.rankTools(config, {forCreator: msg.from?.id === Environment.CREATOR_ID});
+    let availableTools = adapter.rankTools(config, {forCreator: msg.from?.id === Environment.CREATOR_ID});
+
+    // Filter out skill-gated tools not matched by active skills
+    const activeSkillTools = toolContext.activeSkillToolNames;
+    const gatedToolNames = skillRegistry.getGatedToolNames();
+    if (gatedToolNames.size > 0 && activeSkillTools) {
+        const activeSet = new Set(activeSkillTools);
+        availableTools = availableTools.filter(tool => {
+            const names = allToolSchemaNames([tool]);
+            const isGated = names.some(name => gatedToolNames.has(name));
+            if (!isGated) return true;
+            return names.some(name => activeSet.has(name));
+        });
+    }
     const requestMessages = adapter.mapMessages([...messages]) as unknown as MistralChatMessage[];
     aiLog("info", "mistral.run.start", {
         stream,
@@ -61,7 +75,7 @@ export async function runMistral(
                 streamMessage,
                 signal,
             });
-            const filteredTools = ensureToolsSelected(availableTools, rankResult.filteredTools, MEMORY_TOOL_NAMES);
+            const filteredTools = ensureToolsSelected(availableTools, rankResult.filteredTools, [MANAGE_MEMORY_NAME]);
             const requestTools = filteredTools.length ? filteredTools : undefined;
 
             streamMessage.setStatus(roundStatus(round, firstRoundStatus) ?? "");

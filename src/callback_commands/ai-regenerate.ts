@@ -33,7 +33,7 @@ export class AiRegenerate extends CallbackCommand {
             // ? parsed.provider
             // :
         await resolveEffectiveAiProviderForUser(source.message.from?.id ?? query.from.id);
-        const text = cutPrefixes(source.stored ?? source.message) ?? "";
+        const text = cutPrefixes(source.stored ?? source.message, sourceFromId) ?? "";
 
         runUnifiedAi({
             provider,

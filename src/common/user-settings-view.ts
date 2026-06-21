@@ -6,7 +6,7 @@ import type {EffectiveUserAiSettings, UserAiContextSizeChoice, UserAiImageOutput
 
 export const USER_SETTINGS_CALLBACK_PREFIX = "/settings";
 
-export type UserSettingsScreen = "main" | "provider" | "interfaceLanguage" | "responseLanguage" | "contextSize" | "voiceSettings" | "voiceMode" | "voiceMedia" | "videoMedia" | "ignoreVoice" | "ignoreVideo" | "imageOutput" | "chatOnly" | "close" | "providers" | "providerDetail" | "providerType" | "providerDisplayName" | "providerEnabled" | "providerSortOrder" | "providerDefault" | "providerLegacyKey" | "providerConfigJson" | "providerTiers" | "providerDelete" | "providerDeleteConfirm" | "providerCreate";
+export type UserSettingsScreen = "main" | "provider" | "interfaceLanguage" | "responseLanguage" | "contextSize" | "voiceSettings" | "voiceMode" | "voiceMedia" | "videoMedia" | "ignoreVoice" | "ignoreVideo" | "imageOutput" | "chatOnly" | "close" | "providers" | "providerDetail" | "providerType" | "providerDisplayName" | "providerEnabled" | "providerSortOrder" | "providerDefault" | "providerLegacyKey" | "providerConfigJson" | "providerTiers" | "providerDelete" | "providerDeleteConfirm" | "providerCreate" | "providerBaseUrl" | "providerModel" | "providerApiKey";
 
 function tierLabel(tier: EffectiveUserAiSettings["tier"]): string {
     const labels: Record<EffectiveUserAiSettings["tier"], string> = {
@@ -77,6 +77,9 @@ function normalizeUserSettingsScreen(screenValue: string | undefined): UserSetti
         case "providerDelete":
         case "providerDeleteConfirm":
         case "providerCreate":
+        case "providerBaseUrl":
+        case "providerModel":
+        case "providerApiKey":
             return screenValue;
         default:
             return null;
@@ -152,7 +155,7 @@ export function buildUserSettingsKeyboard(settings: EffectiveUserAiSettings, scr
         };
     }
 
-    if (screen === "providerDetail" || screen === "providerType" || screen === "providerDisplayName" || screen === "providerEnabled" || screen === "providerSortOrder" || screen === "providerDefault" || screen === "providerLegacyKey" || screen === "providerConfigJson" || screen === "providerTiers" || screen === "providerDelete" || screen === "providerDeleteConfirm" || screen === "providerCreate") {
+    if (screen === "providerDetail" || screen === "providerType" || screen === "providerDisplayName" || screen === "providerEnabled" || screen === "providerSortOrder" || screen === "providerDefault" || screen === "providerLegacyKey" || screen === "providerConfigJson" || screen === "providerTiers" || screen === "providerDelete" || screen === "providerDeleteConfirm" || screen === "providerCreate" || screen === "providerBaseUrl" || screen === "providerModel" || screen === "providerApiKey") {
         return {
             inline_keyboard: [
                 [{text: Environment.userSettingsBackButtonText, callback_data: callbackData(settings, "providers")}],

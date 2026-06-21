@@ -183,6 +183,19 @@
   "getWhenPrefixText": "in ",
   "getWhenPluralUnitText": "{unit}s",
   "getWhenDurationText": "{prefix}{value} {unit}",
+  "getSkillActivatedText": "✅ Skill *{name}* activated.\n\n{description}",
+  "getSkillAlreadyActiveText": "⚠️ Skill *{name}* is already active.",
+  "getSkillNotFoundText": "❌ Skill *{name}* not found.",
+  "getSkillSuggestionsText": "Did you mean:\n{suggestions}",
+  "getSkillUsageText": "Usage: /skill <name>\nUse /skills to see available skills.",
+  "getSkillsListHeaderText": "*Available skills:*",
+  "getSkillsCategoryPrefix": "📁",
+  "getSkillsEmptyText": "No skills available.",
+  "getSkillsSearchEmptyText": "No skills found for *{query}*.",
+  "getSkillsFooterText": "Use /skill \\<name\\> to activate a skill",
+  "getUnskillAllText": "✅ All skills deactivated.",
+  "getUnskillOneText": "✅ Skill *{name}* deactivated.",
+  "getUnskillNotActiveText": "⚠️ Skill *{name}* is not active.",
   "commandDescriptions": {
     "aiAudit": "Inspect AI request audit and artifacts",
     "aiMetrics": "Show AI observability counters",
@@ -232,6 +245,9 @@
     "unignore": "Bot will start responding to the user",
     "uptime": "Bot's uptime",
     "whatBetter": "either a or b randomly (50% chance)",
-    "when": "random date"
+    "when": "random date",
+    "skill": "Activate a skill by name",
+    "skills": "List or search available skills",
+    "unskill": "Deactivate active skills"
   }
 }

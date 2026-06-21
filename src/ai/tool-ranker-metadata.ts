@@ -72,235 +72,46 @@ export const TOOL_RANKER_TOOL_INFOS = {
             example("можно сегодня на велике?", ["get_weather"]),
         ],
     ),
-    read_file: tool(
-        "read_file",
-        "Read a known local file path.",
-        "Use when the user asks to read, open, inspect, or summarize a known local file path.",
+    manage_files: tool(
+        "manage_files",
+        "All local file system operations: read, write, search, edit, create directories, copy, move, delete, send as attachment, and chunked writing.",
+        "Use manage_files for any operation that touches the local filesystem. For reading: action=read. For listing: action=list. For searching: action=search. For creating: action=create. For editing: action=edit or action=update. For directories: action=mkdir/copy/move/delete. For attachments: action=send. For large files: action=begin_write/write_chunk/finish_write.",
         [
-            example("прочитай src/index.ts", ["read_file"]),
-            example("посмотри package.json", ["read_file"]),
-            example("открой этот файл", ["read_file"]),
+            example("прочитай src/index.ts", ["manage_files"]),
+            example("покажи структуру проекта", ["manage_files"]),
+            example("найди где используется sendMessage", ["manage_files"]),
+            example("создай README.md", ["manage_files"]),
+            example("переименуй файл", ["manage_files"]),
+            example("удали папку dist", ["manage_files"]),
+            example("пришли мне этот файл", ["manage_files"]),
+            example("скопируй config.example.json в config.json", ["manage_files"]),
+            example("создай большой markdown отчёт", ["manage_files"]),
         ],
     ),
-    list_directory: tool(
-        "list_directory",
-        "List files or folders in a local path.",
-        "Use when the user asks to list files/folders, inspect a directory, show project structure, or see what exists in a path.",
+    manage_memory: tool(
+        "manage_memory",
+        "Manage persistent per-user memory — remember facts about the user (user.md) and assistant instructions (system.md).",
+        "Use for reading/writing/deleting user or system memory. For read: action=read. For new facts: action=add. For removal: action=remove. For full rewrite: action=replace. For file deletion: action=delete. Scope=user for user facts, scope=system for assistant instructions.",
         [
-            example("покажи структуру проекта", ["list_directory"]),
-            example("что лежит в src?", ["list_directory"]),
-            example("выведи список файлов", ["list_directory"]),
+            example("что ты обо мне знаешь?", ["manage_memory"]),
+            example("запомни что я живу в Москве", ["manage_memory"]),
+            example("забудь про мой день рождения", ["manage_memory"]),
+            example("запомни мой любимый цвет", ["manage_memory"]),
+            example("удали все что знаешь обо мне", ["manage_memory"]),
         ],
     ),
-    search_files: tool(
-        "search_files",
-        "Search local files by name, content, symbol, or keyword.",
-        "Use when the exact file path is unknown and the user wants to find files, usages, TODOs, symbols, classes, functions, or error messages.",
+    manage_personas: tool(
+        "manage_personas",
+        "Manage AI personas — list, activate, deactivate, get, create, update, delete personas.",
+        "Use for persona management: activate a persona, see available personas, create or edit user personas, or check current active persona.",
         [
-            example("найди где используется sendMessage", ["search_files"]),
-            example("найди все TODO", ["search_files"]),
-            example("где определён BotService?", ["search_files"]),
+            example("активируй persona developer", ["manage_personas"]),
+            example("какие persona доступны?", ["manage_personas"]),
+            example("создай persona мой-эксперт", ["manage_personas"]),
+            example("удали persona тест", ["manage_personas"]),
         ],
     ),
-    read_user_info: tool(
-        "read_user_info",
-        "Read persistent user memory from user.md.",
-        "Use before editing or when the user asks what you remember about them.",
-        [
-            example("что ты помнишь обо мне?", ["read_user_info"]),
-            example("покажи мою память", ["read_user_info"]),
-        ],
-    ),
-    read_system_info: tool(
-        "read_system_info",
-        "Read persistent assistant memory from system.md.",
-        "Use before editing or when the user asks what instructions you remember about yourself.",
-        [
-            example("что ты помнишь о себе?", ["read_system_info"]),
-            example("покажи память о тебе", ["read_system_info"]),
-        ],
-    ),
-    add_user_info: tool(
-        "add_user_info",
-        "Append a durable fact about the user to persistent memory.",
-        "Use when the user asks to remember a new fact, preference, identity detail, or profile information about themselves.",
-        [
-            example("запомни, что меня зовут Иван", ["add_user_info"]),
-            example("запомни, что я люблю чай", ["add_user_info"]),
-            example("remember that I like short answers", ["add_user_info"]),
-        ],
-    ),
-    add_system_info: tool(
-        "add_system_info",
-        "Append a durable instruction about the assistant to persistent memory.",
-        "Use when the user asks to remember a new assistant identity, style, or behavior instruction.",
-        [
-            example("тебя зовут Евлампий", ["add_system_info"]),
-            example("ты ИИ помощник", ["add_system_info"]),
-            example("remember you are a concise assistant", ["add_system_info"]),
-        ],
-    ),
-    remove_user_info: tool(
-        "remove_user_info",
-        "Remove a specific user fact from persistent memory.",
-        "Use when the user asks to forget, delete, or remove a specific fact about themselves.",
-        [
-            example("забудь, что я люблю кофе", ["remove_user_info"]),
-            example("удали из памяти, что я живу в Москве", ["remove_user_info"]),
-            example("forget that I work at ACME", ["remove_user_info"]),
-        ],
-    ),
-    remove_system_info: tool(
-        "remove_system_info",
-        "Remove a specific assistant instruction from persistent memory.",
-        "Use when the user asks to forget or remove a specific instruction about the assistant.",
-        [
-            example("забудь, что тебя зовут Евлампий", ["remove_system_info"]),
-            example("убери правило отвечать коротко", ["remove_system_info"]),
-            example("forget that you are a concise assistant", ["remove_system_info"]),
-        ],
-    ),
-    replace_user_info: tool(
-        "replace_user_info",
-        "Replace the full user memory with a new compact version.",
-        "Use when the user wants to overwrite all remembered user info, for example when they say to forget everything and keep only the new fact.",
-        [
-            example("забудь всё обо мне и запиши только это: меня зовут Иван", ["replace_user_info"]),
-            example("замени всю память обо мне на: люблю чай и короткие ответы", ["replace_user_info"]),
-        ],
-    ),
-    replace_system_info: tool(
-        "replace_system_info",
-        "Replace the full assistant memory with a new compact version.",
-        "Use when the user wants to overwrite all remembered assistant info or instructions.",
-        [
-            example("забудь всё о себе и запиши только это: тебя зовут Евлампий", ["replace_system_info"]),
-            example("замени инструкцию о себе на: ты краткий ИИ помощник", ["replace_system_info"]),
-        ],
-    ),
-    delete_user_info: tool(
-        "delete_user_info",
-        "Delete user.md entirely.",
-        "Use when the user explicitly asks to delete all remembered user info, not just a fragment.",
-        [
-            example("удали всю память обо мне", ["delete_user_info"]),
-            example("forget all user memory", ["delete_user_info"]),
-        ],
-    ),
-    delete_system_info: tool(
-        "delete_system_info",
-        "Delete system.md entirely.",
-        "Use when the user explicitly asks to delete all remembered assistant info, not just a fragment.",
-        [
-            example("удали всю память о себе", ["delete_system_info"]),
-            example("forget all assistant memory", ["delete_system_info"]),
-        ],
-    ),
-    create_file: tool(
-        "create_file",
-        "Create a new small file.",
-        "Use when the user asks to create a new file with specific content.",
-        [
-            example("создай README.md", ["create_file"]),
-            example("создай .env.example", ["create_file"]),
-            example("сделай docker-compose.yml", ["create_file"]),
-        ],
-    ),
-    update_file: tool(
-        "update_file",
-        "Replace an existing file completely.",
-        "Use only for full file replacement or overwrite.",
-        [
-            example("полностью перезапиши config.json", ["update_file"]),
-            example("замени файл этой версией", ["update_file"]),
-            example("overwrite this file", ["update_file"]),
-        ],
-    ),
-    edit_file_patch: tool(
-        "edit_file_patch",
-        "Apply a targeted patch to an existing file.",
-        "Use for targeted edits, patches, diffs, refactors, and changes that should preserve most of the file.",
-        [
-            example("исправь этот баг патчем", ["edit_file_patch"]),
-            example("добавь эту опцию в существующий конфиг", ["edit_file_patch"]),
-            example("измени только эту функцию", ["edit_file_patch"]),
-        ],
-    ),
-    create_directory: tool(
-        "create_directory",
-        "Create directories or folder trees.",
-        "Use when the user asks to create folders or directory structures.",
-        [
-            example("создай папку src/services", ["create_directory"]),
-            example("создай структуру директорий", ["create_directory"]),
-        ],
-    ),
-    copy_path: tool(
-        "copy_path",
-        "Copy a file or folder path.",
-        "Use when the user asks to copy or duplicate a file or folder.",
-        [
-            example("скопируй config.example.json в config.json", ["copy_path"]),
-            example("дублируй эту папку", ["copy_path"]),
-        ],
-    ),
-    rename_path: tool(
-        "rename_path",
-        "Rename or move a file or folder.",
-        "Use when the user asks to rename or move a file or folder.",
-        [
-            example("переименуй файл", ["rename_path"]),
-            example("перемести notes.md в archive", ["rename_path"]),
-        ],
-    ),
-    delete_path: tool(
-        "delete_path",
-        "Delete a file or folder.",
-        "Use only when the user clearly asks to delete or remove something.",
-        [
-            example("удали папку dist", ["delete_path"]),
-            example("remove node_modules", ["delete_path"]),
-            example("delete this file", ["delete_path"]),
-        ],
-    ),
-    send_file_as_attachment: tool(
-        "send_file_as_attachment",
-        "Send a local file as an attachment.",
-        "Use when the user wants to receive, export, send, attach, or download a local file as an attachment.",
-        [
-            example("пришли мне этот файл", ["send_file_as_attachment"]),
-            example("отправь заметку файлом", ["send_file_as_attachment"]),
-            example("export this as attachment", ["send_file_as_attachment"]),
-        ],
-    ),
-    begin_file_write: tool(
-        "begin_file_write",
-        "Start a large chunked file write.",
-        "Use with write_file_chunk and finish_file_write for large file creation or writing.",
-        [
-            example("создай большой markdown отчёт", ["begin_file_write", "write_file_chunk", "finish_file_write"]),
-            example("запиши большой файл чанками", ["begin_file_write", "write_file_chunk", "finish_file_write"]),
-        ],
-    ),
-    write_file_chunk: tool(
-        "write_file_chunk",
-        "Append a chunk to an active large file write.",
-        "Use together with begin_file_write and finish_file_write for chunked file writing.",
-    ),
-    finish_file_write: tool(
-        "finish_file_write",
-        "Complete an active large file write.",
-        "Use together with begin_file_write and write_file_chunk to finish chunked file writing.",
-    ),
-    cancel_file_write: tool(
-        "cancel_file_write",
-        "Cancel an active large file write.",
-        "Use when the user asks to cancel an active file write operation.",
-        [
-            example("отмени запись файла", ["cancel_file_write"]),
-            example("cancel file write", ["cancel_file_write"]),
-        ],
-    ),
+
     shell_execute: tool(
         "shell_execute",
         "Run shell commands in the workspace environment.",
@@ -534,24 +345,8 @@ function buildPriorityLines(tools: readonly ToolRankerToolInfo[]): string[] {
     pushIfAvailable("get_weather", "weather or forecast -> get_weather");
     pushIfAvailable("image_generation", "image creation or editing -> image_generation");
     pushIfAvailable("file_search", "uploaded/vector documents -> file_search");
-    pushIfAvailable("read_file", "known local file path -> read_file");
-    pushIfAvailable("list_directory", "project structure or directory listing -> list_directory");
-    pushIfAvailable("search_files", "local file/content search or unknown file path -> search_files");
-    pushIfAvailable("read_user_info", "inspect remembered user info -> read_user_info");
-    pushIfAvailable("read_system_info", "inspect remembered assistant info -> read_system_info");
-    pushIfAvailable("add_user_info", "remember a new user fact -> add_user_info");
-    pushIfAvailable("add_system_info", "remember a new assistant instruction -> add_system_info");
-    pushIfAvailable("remove_user_info", "forget a user fact -> remove_user_info");
-    pushIfAvailable("remove_system_info", "forget an assistant instruction -> remove_system_info");
-    pushIfAvailable("replace_user_info", "overwrite all user memory -> replace_user_info");
-    pushIfAvailable("replace_system_info", "overwrite all assistant memory -> replace_system_info");
-    pushIfAvailable("delete_user_info", "delete all user memory -> delete_user_info");
-    pushIfAvailable("delete_system_info", "delete all assistant memory -> delete_system_info");
-    pushIfAvailable("edit_file_patch", "targeted existing file edit -> edit_file_patch");
-    pushIfAvailable("update_file", "full existing file replacement -> update_file");
-    pushIfAvailable("create_file", "small new file -> create_file");
-    pushIfAvailable("begin_file_write", "large file writing -> begin_file_write + write_file_chunk + finish_file_write");
-    pushIfAvailable("delete_path", "delete/remove only when the user clearly asks -> delete_path");
+    pushIfAvailable("manage_files", "local filesystem operations (read/write/search/edit/dirs/attachments) -> manage_files");
+    pushIfAvailable("manage_memory", "user memory or assistant memory operations (remember/forget/inspect) -> manage_memory");
     pushIfAvailable("shell_execute", "terminal commands, builds, tests, git, docker -> shell_execute");
     pushIfAvailable("python_interpreter", "explicit Python execution -> python_interpreter");
     pushIfAvailable("code_interpreter", "sandbox computation or data analysis -> code_interpreter");
@@ -580,16 +375,9 @@ function buildRulesSection(availableToolNames: readonly string[]): string[] {
         rules.push("Do not use web_search just because you are unsure.");
     }
 
-    if (names.has("delete_path")) {
-        rules.push("delete_path only when the user clearly asks to delete or remove something.");
-    }
-
-    if (names.has("update_file")) {
-        rules.push("update_file only for full file replacement.");
-    }
-
-    if (names.has("edit_file_patch")) {
-        rules.push("edit_file_patch for targeted file edits.");
+    if (names.has("manage_files")) {
+        rules.push("manage_files.delete only when the user clearly asks to delete or remove something.");
+        rules.push("manage_files.edit for targeted file edits. manage_files.update for full file replacement.");
     }
 
     return rules;

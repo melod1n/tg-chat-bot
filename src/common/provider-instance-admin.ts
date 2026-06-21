@@ -1,9 +1,10 @@
 import type {InlineKeyboardMarkup} from "typescript-telegram-bot-api";
 import {Environment} from "./environment.js";
+import {getProviderBaseUrl} from "../ai/ai-runtime-target.js";
 import {AiProvider, aiProviderDisplayName} from "../model/ai-provider.js";
 import type {StoredAiProviderInstance} from "../model/stored-ai-provider-instance.js";
 
-export type ProviderInstanceAdminPromptField = "displayName" | "sortOrder" | "legacyKey" | "configJson";
+export type ProviderInstanceAdminPromptField = "displayName" | "sortOrder" | "legacyKey" | "configJson" | "baseUrl" | "model" | "apiKey";
 
 const PROVIDER_INSTANCE_ADMIN_PROMPT_PREFIX = "[[PIA|";
 const PROVIDER_INSTANCE_ADMIN_CALLBACK_PREFIX = "/settings";
@@ -46,6 +47,15 @@ export function buildProviderInstancesListKeyboard(userId: number, instances: St
 }
 
 export function buildProviderInstanceDetailKeyboard(userId: number, instance: StoredAiProviderInstance): InlineKeyboardMarkup {
+    const resolvedBaseUrl = (() => {
+        try {
+            const config = JSON.parse(instance.configJson ?? "{}");
+            return config.targets?.chat?.baseUrl ?? getProviderBaseUrl(instance.providerType) ?? "default";
+        } catch {
+            return getProviderBaseUrl(instance.providerType) ?? "default";
+        }
+    })();
+
     return {
         inline_keyboard: [
             [{text: `Provider type: ${aiProviderDisplayName(instance.providerType)}`, callback_data: callbackData(userId, "providerType", instance.id)}],
@@ -54,6 +64,9 @@ export function buildProviderInstanceDetailKeyboard(userId: number, instance: St
             [{text: `Sort order: ${instance.sortOrder}`, callback_data: callbackData(userId, "providerSortOrder", instance.id)}],
             [{text: `Default: ${instance.isDefault ? "On" : "Off"}`, callback_data: callbackData(userId, "providerDefault", instance.id)}],
             [{text: `Legacy key: ${instance.legacyKey ?? ""}`, callback_data: callbackData(userId, "providerLegacyKey", instance.id)}],
+            [{text: `Base URL: ${resolvedBaseUrl}`, callback_data: callbackData(userId, "providerBaseUrl", instance.id)}],
+            [{text: `Model: ${(() => { try { return JSON.parse(instance.configJson ?? "{}").targets?.chat?.model ?? "default"; } catch { return "default"; } })()}`, callback_data: callbackData(userId, "providerModel", instance.id)}],
+            [{text: "API Key: [set]", callback_data: callbackData(userId, "providerApiKey", instance.id)}],
             [{text: "Config JSON", callback_data: callbackData(userId, "providerConfigJson", instance.id)}],
             [{text: `Tiers: ${formatProviderInstanceTiers(instance)}`, callback_data: callbackData(userId, "providerTiers", instance.id)}],
             [{text: "Delete", callback_data: callbackData(userId, "providerDelete", instance.id)}],
@@ -107,7 +120,7 @@ export function formatProviderInstanceDetails(instance: StoredAiProviderInstance
         `sortOrder: ${instance.sortOrder}`,
         `isDefault: ${instance.isDefault ? "true" : "false"}`,
         `legacyKey: ${instance.legacyKey ?? ""}`,
-        `configJson: ${instance.configJson ?? "{}"}`,
+        `configJson: ${redactSecrets(instance.configJson ?? "{}")}`,
         `tiers: ${instance.tiers.length ? instance.tiers.join(", ") : "none"}`,
     ].join("\n");
 }
@@ -122,24 +135,40 @@ export function buildProviderInstanceAdminPromptText(instance: StoredAiProviderI
         sortOrder: "sort order",
         legacyKey: "legacy key",
         configJson: "config JSON",
+        baseUrl: "base URL",
+        model: "model",
+        apiKey: "API key",
     };
+
+    const resolvedBaseUrl = (() => {
+        try {
+            const config = JSON.parse(instance.configJson ?? "{}");
+            return config.targets?.chat?.baseUrl ?? getProviderBaseUrl(instance.providerType) ?? "default";
+        } catch {
+            return getProviderBaseUrl(instance.providerType) ?? "default";
+        }
+    })();
 
     return [
         `Edit provider #${instance.id} ${fieldLabel[field]}.`,
-        `Current value: ${field === "configJson" ? instance.configJson : field === "legacyKey" ? (instance.legacyKey ?? "") : field === "sortOrder" ? String(instance.sortOrder) : instance.displayName}`,
+        `Current value: ${field === "configJson" ? redactSecrets(instance.configJson ?? "{}") : field === "apiKey" ? "[REDACTED]" : field === "baseUrl" ? resolvedBaseUrl : field === "model" ? ((() => { try { return JSON.parse(instance.configJson ?? "{}").targets?.chat?.model ?? "default"; } catch { return "default"; } })()) : field === "legacyKey" ? (instance.legacyKey ?? "") : field === "sortOrder" ? String(instance.sortOrder) : instance.displayName}`,
         `${PROVIDER_INSTANCE_ADMIN_PROMPT_PREFIX}${field}|${instance.id}]]`,
         field === "configJson"
             ? "Send a valid JSON object."
             : field === "sortOrder"
                 ? "Send a number."
-                : "Send the new value.",
+                : field === "apiKey"
+                    ? "Send the new API key."
+                    : field === "model"
+                        ? "Send the model name."
+                        : "Send the new value.",
     ].join("\n");
 }
 
 export function parseProviderInstanceAdminPromptText(text: string | undefined): {field: ProviderInstanceAdminPromptField; providerInstanceId: number} | null {
     if (!text) return null;
 
-    const match = text.match(/\[\[PIA\|(displayName|sortOrder|legacyKey|configJson)\|(\d+)\]\]/);
+    const match = text.match(/\[\[PIA\|(displayName|sortOrder|legacyKey|configJson|baseUrl|model|apiKey)\|(\d+)\]\]/);
     if (!match) return null;
 
     const field = match[1] as ProviderInstanceAdminPromptField;
@@ -164,10 +193,53 @@ export function normalizeProviderInstanceAdminPromptValue(field: ProviderInstanc
             return trimmed.length ? trimmed : null;
         case "configJson":
             return trimmed.length ? trimmed : undefined;
+        case "baseUrl":
+            return trimmed.length ? trimmed : null;
+        case "model":
+            return trimmed.length ? trimmed : undefined;
+        case "apiKey":
+            return trimmed.length ? trimmed : undefined;
     }
 }
 
 export function normalizeProviderInstanceType(value: string | undefined | null): AiProvider | undefined {
     if (!value) return undefined;
     return Object.values(AiProvider).includes(value as AiProvider) ? value as AiProvider : undefined;
+}
+
+function redactSecrets(json: string): string {
+    try {
+        const obj = JSON.parse(json);
+        redactRecursive(obj);
+        return JSON.stringify(obj, null, 2);
+    } catch {
+        return json;
+    }
+}
+
+function redactRecursive(obj: unknown): void {
+    if (!obj || typeof obj !== "object") return;
+    if (Array.isArray(obj)) {
+        for (const item of obj) redactRecursive(item);
+        return;
+    }
+    for (const [key, value] of Object.entries(obj as Record<string, unknown>)) {
+        const lowerKey = key.toLowerCase();
+        if (
+            lowerKey === "apikey" ||
+            lowerKey === "api_key" ||
+            lowerKey === "authorization" ||
+            lowerKey === "token" ||
+            lowerKey === "secret" ||
+            lowerKey === "password" ||
+            lowerKey === "passwd" ||
+            lowerKey === "cookie" ||
+            lowerKey === "session" ||
+            lowerKey === "key"
+        ) {
+            (obj as Record<string, unknown>)[key] = "[REDACTED]";
+        } else {
+            redactRecursive(value);
+        }
+    }
 }
