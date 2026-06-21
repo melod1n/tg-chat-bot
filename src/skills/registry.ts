@@ -91,10 +91,41 @@ export class SkillRegistry {
         }
     }
 
+    addSystemSkill(userId: number, skill: LoadedSkill): void {
+        // Add to the system skills array, replacing any existing entry by name
+        const existingIdx = this.skills.findIndex(
+            s => s.frontmatter.name.toLowerCase() === skill.frontmatter.name.toLowerCase(),
+        );
+        if (existingIdx !== -1) {
+            this.skills[existingIdx] = skill;
+        } else {
+            this.skills.push(skill);
+        }
+        // Also add to userSkills so the creator can use it
+        let userMap = this.userSkills.get(userId);
+        if (!userMap) {
+            userMap = new Map();
+            this.userSkills.set(userId, userMap);
+        }
+        userMap.set(skill.frontmatter.name.toLowerCase(), skill);
+        // Register gated tools
+        for (const tool of skill.tools) {
+            this.skillGatedTools.set(tool, skill.frontmatter.name);
+        }
+    }
+
     removeUserSkill(userId: number, skillName: string): boolean {
         const userMap = this.userSkills.get(userId);
         if (!userMap) return false;
         return userMap.delete(skillName.toLowerCase());
+    }
+
+    removeSystemSkill(name: string): boolean {
+        const lower = name.toLowerCase();
+        const idx = this.skills.findIndex(s => s.frontmatter.name.toLowerCase() === lower);
+        if (idx === -1) return false;
+        this.skills.splice(idx, 1);
+        return true;
     }
 
     getUserSkills(userId: number): LoadedSkill[] {
@@ -125,14 +156,27 @@ export class SkillRegistry {
         try { entries = await readdir(dir); } catch { return; }
 
         for (const entry of entries) {
-            if (!entry.endsWith(".md")) continue;
-            const filePath = join(dir, entry);
+            const entryPath = join(dir, entry);
+            let filePath: string | null = null;
+
             try {
-                // Skip directories (safety check)
                 const {stat} = await import("node:fs/promises");
-                const fileStat = await stat(filePath);
-                if (fileStat.isDirectory()) continue;
-                
+                const entryStat = await stat(entryPath);
+
+                if (entryStat.isDirectory()) {
+                    // New format: entry/SKILL.md
+                    const candidate = join(entryPath, "SKILL.md");
+                    const candidateStat = await stat(candidate);
+                    if (candidateStat.isFile()) filePath = candidate;
+                } else if (entry.endsWith(".md")) {
+                    // Old format: entry.md (backward compat)
+                    filePath = entryPath;
+                }
+            } catch { continue; }
+
+            if (!filePath) continue;
+
+            try {
                 const raw = await readFile(filePath, "utf-8");
                 const parts = raw.split("---");
                 if (parts.length < 3) continue;

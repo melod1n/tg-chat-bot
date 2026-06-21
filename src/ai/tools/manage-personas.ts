@@ -100,13 +100,21 @@ export async function managePersonas(args?: AiJsonObject): Promise<AiJsonValue> 
         case "create": {
             if (!userId) return {error: "userId required"};
             if (!name || !description) return {error: "name and description required"};
+
+            // Check for duplicates
+            if (personaRegistry.getUserPersona(userId, name)) return {error: `A personal persona named '${name}' already exists`};
+            if (personaRegistry.get(name)) return {error: `A system persona named '${name}' already exists`};
+
             const dir = await userPersonasDir(userId);
+            const slug = name.toLowerCase().replace(/[^a-z0-9-]/g, "-");
+            const personaDir = path.join(dir, slug);
             const md = buildPersonaMd(name, description, botPrefixes, content || `# ${name}\n\n${description}`);
-            await writeFile(path.join(dir, `${name.toLowerCase().replace(/[^a-z0-9-]/g, "-")}.md`), md, "utf-8");
+            await mkdir(personaDir, {recursive: true});
+            await writeFile(path.join(personaDir, "PERSONA.md"), md, "utf-8");
             personaRegistry.addUserPersona(userId, {
                 frontmatter: {name, description, category: "👤 Personal", ...(botPrefixes && botPrefixes.length > 0 ? {bot_prefixes: botPrefixes} : {})},
                 content: content || `# ${name}\n\n${description}`,
-                path: path.join(dir, `${name}.md`),
+                path: path.join(personaDir, "PERSONA.md"),
             });
             return {created: name};
         }
@@ -116,12 +124,18 @@ export async function managePersonas(args?: AiJsonObject): Promise<AiJsonValue> 
             const existing = personaRegistry.getUserPersona(userId, name);
             if (!existing) return {error: `Persona not found: ${name}`};
             const dir = await userPersonasDir(userId);
+            // If existing was loaded from old flat .md file, write to new folder-based path
+            const isOldFormat = path.dirname(existing.path) === dir;
+            const filePath = isOldFormat
+                ? path.join(dir, name.toLowerCase().replace(/[^a-z0-9-]/g, "-"), "PERSONA.md")
+                : existing.path;
+            await mkdir(path.dirname(filePath), { recursive: true });
             const md = buildPersonaMd(name, existing.frontmatter.description, botPrefixes ?? existing.frontmatter.bot_prefixes, content || existing.content);
-            await writeFile(existing.path, md, "utf-8");
+            await writeFile(filePath, md, "utf-8");
             personaRegistry.addUserPersona(userId, {
                 frontmatter: {...existing.frontmatter, ...(botPrefixes && botPrefixes.length > 0 ? {bot_prefixes: botPrefixes} : {})},
                 content: content || existing.content,
-                path: existing.path,
+                path: filePath,
             });
             return {updated: name};
         }

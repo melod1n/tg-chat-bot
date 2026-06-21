@@ -56,12 +56,27 @@ export class PersonaRegistry {
         let entries: string[];
         try { entries = await readdir(dir); } catch { return; }
         for (const entry of entries) {
-            if (!entry.endsWith(".md")) continue;
-            const filePath = path.join(dir, entry);
+            const entryPath = path.join(dir, entry);
+            let filePath: string | null = null;
+
             try {
                 const {stat} = await import("node:fs/promises");
-                const fileStat = await stat(filePath);
-                if (fileStat.isDirectory()) continue;
+                const entryStat = await stat(entryPath);
+
+                if (entryStat.isDirectory()) {
+                    // New format: entry/PERSONA.md
+                    const candidate = path.join(entryPath, "PERSONA.md");
+                    const candidateStat = await stat(candidate);
+                    if (candidateStat.isFile()) filePath = candidate;
+                } else if (entry.endsWith(".md")) {
+                    // Old format: entry.md (backward compat)
+                    filePath = entryPath;
+                }
+            } catch { continue; }
+
+            if (!filePath) continue;
+
+            try {
                 const raw = await readFile(filePath, "utf-8");
                 const parts = raw.split("---");
                 if (parts.length < 3) continue;
