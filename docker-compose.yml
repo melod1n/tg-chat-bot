@@ -2,7 +2,7 @@ services:
  tgchatbot:
     build:
       context: .
-      dockerfile: Dockerfile.bun
+      dockerfile: Dockerfile
     container_name: tgchatbot
     restart: unless-stopped
     env_file:
