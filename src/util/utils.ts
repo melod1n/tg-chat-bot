@@ -2,7 +2,6 @@ import * as si from "systeminformation";
 import {appLogger} from "../logging/logger.js";
 import type {Command} from "../base/command.js";
 import type {CallbackCommand} from "../base/callback-command.js";
-import {TelegramBot} from "typescript-telegram-bot-api";
 import type {
     CallbackQuery,
     ChatMember,
@@ -15,9 +14,10 @@ import type {
     PhotoSize,
     User
 } from "typescript-telegram-bot-api";
+import {TelegramBot} from "typescript-telegram-bot-api";
 import {Environment} from "../common/environment.js";
 import {TelegramError} from "typescript-telegram-bot-api/dist/errors.js";
-import {bot, botUser, callbackCommands, commands, messageDao, photoDir} from "../index.js";
+import {bot, botUser, callbackCommands, commands, photoDir} from "../index.js";
 import os from "os";
 import axios from "axios";
 import type {MessageAudioPart, MessageImagePart, MessagePart} from "../common/message-part.js";
@@ -26,7 +26,7 @@ import sharp from "sharp";
 import {UserStore} from "../common/user-store.js";
 import fs from "node:fs";
 import path from "node:path";
-import {MessageStore} from "../common/message-store.js";
+import {messageDao, MessageStore} from "../common/message-store.js";
 import {filterUserVisibleStoredAttachments} from "../common/attachment-visibility.js";
 import {getTelegramTextLimit} from "../common/telegram-message-limits.js";
 import {SystemInfo} from "../commands/system-info.js";
@@ -43,10 +43,10 @@ import {enqueueTelegramApiCall} from "./telegram-api-queue.js";
 import {AsyncSemaphore, KeyedAsyncLock} from "./async-lock.js";
 import {
     resolveAiChatOnlyModeForUser,
+    resolveAiVideoMediaBehaviorForUser,
+    resolveAiVoiceLikeMediaBehaviorForUser,
     resolveEffectiveAiProviderForUser,
     resolveInterfaceLocaleForUser,
-    resolveAiVoiceLikeMediaBehaviorForUser,
-    resolveAiVideoMediaBehaviorForUser,
 } from "../common/user-ai-settings.js";
 import {
     buildProviderInstanceDetailKeyboard,
@@ -62,8 +62,12 @@ import {HtmlUtils} from "./html-utils.js";
 import type {ShellCommandResult} from "./shell-command-runner.js";
 import {ShellCommandRunner} from "./shell-command-runner.js";
 import type {BoundaryValue, ErrorLike} from "../common/boundary-types.js";
-import {createStoredImageAttachment, photoCachePathForUniqueId, uniqueStoredAttachments} from "../common/stored-attachment-utils.js";
-import {runTelegramMessageAttachmentPipeline} from "../ai/user-request-pipeline/index.js";
+import {
+    createStoredImageAttachment,
+    photoCachePathForUniqueId,
+    uniqueStoredAttachments
+} from "../common/stored-attachment-utils.js";
+import {runTelegramMessageAttachmentPipeline} from "../ai/user-request-pipeline/telegram-message-stages.js";
 
 const imageProcessingSemaphore = new AsyncSemaphore(2);
 const fileWriteLocks = new KeyedAsyncLock();
@@ -570,23 +574,25 @@ export const delay = (ms: number, signal?: AbortSignal): Promise<void> =>
     });
 
 export function buildCancelledGenerationText(baseText: string, provider: string, limit: number = getTelegramTextLimit(false)): string {
-    const cancellationText = Environment.getCancelledText(provider);
+    // Get cancellation message without provider (provider is the codeblock language tag)
+    const cancelMessage = Environment.getCancelledText("").trimStart();
+    const codeBlock = "```" + provider + "\n" + cancelMessage + "\n```";
     const separator = "\n\n";
     const trimmedBase = baseText.trim();
 
     if (!trimmedBase.length) {
-        return cancellationText;
+        return codeBlock;
     }
 
-    const fullText = `${trimmedBase}${separator}${cancellationText}`;
+    const fullText = `${trimmedBase}${separator}${codeBlock}`;
     if (fullText.length <= limit) {
         return fullText;
     }
 
-    const maxBaseLength = Math.max(0, limit - cancellationText.length - separator.length - 3);
+    const maxBaseLength = Math.max(0, limit - codeBlock.length - separator.length - 3);
     const truncatedBase = trimmedBase.slice(0, maxBaseLength).trimEnd();
 
-    return `${truncatedBase}...${separator}${cancellationText}`;
+    return `${truncatedBase}...${separator}${codeBlock}`;
 }
 
 export async function getFileUrl(fileId: string): Promise<string> {
@@ -878,7 +884,11 @@ export async function collectReplyChainText(options: ReplyChainOptions): Promise
                     : (fs.existsSync(photoPathByUniqueId(n)) ? photoPathByUniqueId(n) : undefined);
 
                 if (!filePath) {
-                    messageLogger.warn("reply_chain.image_missing", {imageName: n, chatId: isStoredMessage(msg) ? msg.chatId : msg.chat?.id, messageId: isStoredMessage(msg) ? msg.id : msg.message_id});
+                    messageLogger.warn("reply_chain.image_missing", {
+                        imageName: n,
+                        chatId: isStoredMessage(msg) ? msg.chatId : msg.chat?.id,
+                        messageId: isStoredMessage(msg) ? msg.id : msg.message_id
+                    });
                     return [];
                 }
 
@@ -1675,8 +1685,6 @@ export async function processNewMessage(msg: Message, isGuest?: boolean): Promis
 
         const hasVoiceLikeAttachment = !!msg.voice || !!msg.video_note;
         const hasVideoAttachment = !!msg.video;
-        const hasAudioAttachment = !!msg.voice || !!msg.audio || !!msg.document?.mime_type?.startsWith("audio/")
-            || !!msg.video_note;
         const hasImageAttachment = !!msg.photo?.length || !!msg.document?.mime_type?.startsWith("image/");
         if (executed) {
             messageLogger.debug("message.command_executed", {
@@ -1691,7 +1699,7 @@ export async function processNewMessage(msg: Message, isGuest?: boolean): Promis
             return;
         }
 
-        if (!cmdText && !hasAudioAttachment && !hasImageAttachment) {
+        if (!cmdText && !hasVoiceLikeAttachment && !hasImageAttachment) {
             messageLogger.debug("message.skipped.empty", {chatId: msg.chat.id, messageId: msg.message_id});
             return;
         }
@@ -1759,7 +1767,7 @@ export async function processNewMessage(msg: Message, isGuest?: boolean): Promis
                 return mention.toLowerCase() === `@${botUser.username?.toLowerCase()}`;
             });
 
-            if (!isReplyToBot && !hasPrefix && !hasBotMention && !hasAudioAttachment) {
+            if (!isReplyToBot && !hasPrefix && !hasBotMention && !hasVoiceLikeAttachment) {
                 messageLogger.debug("message.skipped.not_addressed", {chatId: msg.chat.id, messageId: msg.message_id});
                 return;
             }

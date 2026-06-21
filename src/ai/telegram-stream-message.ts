@@ -1,25 +1,25 @@
 import {FileOptions} from "typescript-telegram-bot-api";
 import type {InlineKeyboardMarkup, Message} from "typescript-telegram-bot-api";
-import {bot} from "../index";
-import {buildCancelledGenerationText, isMarkupFailed, logError, replyToMessage} from "../util/utils";
-import {Environment} from "../common/environment";
-import {MessageStore} from "../common/message-store";
-import {createQueuedFunction} from "../util/async-lock";
-import {enqueueTelegramApiCall, type TelegramApiQueueTaskOptions} from "../util/telegram-api-queue";
-import {appLogger} from "../logging/logger";
+import {bot} from "../index.js";
+import {buildCancelledGenerationText, isMarkupFailed, logError, replyToMessage} from "../util/utils.js";
+import {Environment} from "../common/environment.js";
+import {MessageStore} from "../common/message-store.js";
+import {createQueuedFunction} from "../util/async-lock.js";
+import {enqueueTelegramApiCall, type TelegramApiQueueTaskOptions} from "../util/telegram-api-queue.js";
+import {appLogger} from "../logging/logger.js";
 import fs from "node:fs";
 import path from "node:path";
-import type {StoredAttachment, StoredAttachmentKind} from "../model/stored-attachment";
-import type {StoredMessage} from "../model/stored-message";
-import type {AiProvider} from "../model/ai-provider";
-import {AI_IMAGE_OUTPUT_MODE_DOCUMENT} from "../common/user-ai-settings";
-import type {UserAiImageOutputMode} from "../common/user-ai-settings";
-import {PIPELINE_ATTACHMENT_LIMIT_BYTES} from "./user-request-pipeline";
+import type {StoredAttachment, StoredAttachmentKind} from "../model/stored-attachment.js";
+import type {StoredMessage} from "../model/stored-message.js";
+import type {AiProvider} from "../model/ai-provider.js";
+import {AI_IMAGE_OUTPUT_MODE_DOCUMENT} from "../common/user-ai-settings.js";
+import type {UserAiImageOutputMode} from "../common/user-ai-settings.js";
 import {recordToolCall} from "../common/ai-observability.js";
 import {shouldRenderStreamStatus} from "./stream-status-throttle.js";
-import {escapeMarkdownV2Text, formatTelegramMarkdownV2, renderPlainTextMarkdownLite, TELEGRAM_MARKDOWN_V2_PARSE_MODE} from "../util/markdown-v2-renderer";
+import {PIPELINE_ATTACHMENT_LIMIT_BYTES} from "./user-request-pipeline/types.js";
+import {escapeMarkdownV2Text, formatTelegramMarkdownV2, renderPlainTextMarkdownLite, TELEGRAM_MARKDOWN_V2_PARSE_MODE} from "../util/markdown-v2-renderer.js";
 import {TELEGRAM_CAPTION_LIMIT, TELEGRAM_RICH_TEXT_LIMIT, getTelegramTextLimit, truncateTelegramText} from "../common/telegram-message-limits.js";
-import type {BoundaryValue} from "../common/boundary-types";
+import type {BoundaryValue} from "../common/boundary-types.js";
 
 const TELEGRAM_PHOTO_LIMIT_BYTES = 10 * 1024 * 1024;
 const EDIT_INTERVAL_MS = 4500;
@@ -63,7 +63,7 @@ export class TelegramStreamMessage {
     private cancelledProvider = "";
     private readonly sendImagesAsDocuments: boolean;
     private readonly telegramTextLimit: number;
-    private readonly abortSignal?: AbortSignal;
+    private abortSignal?: AbortSignal;
     private readonly startedAt = Date.now();
     private readonly enqueueEdit = createQueuedFunction();
     private readonly toolExecutions: TelegramToolExecutionRecord[] = [];
@@ -167,6 +167,10 @@ export class TelegramStreamMessage {
 
     private richText(): string {
         return this.visibleText(TELEGRAM_RICH_TEXT_LIMIT);
+    }
+
+    responseMessageId(): number | undefined {
+        return this.waitMessage?.message_id;
     }
 
     async start(initialStatus: string): Promise<Message> {
@@ -356,7 +360,7 @@ export class TelegramStreamMessage {
         this.syncRenderedStatus(!!end);
 
         const normalText = this.mediaMode ? this.visibleCaption() : this.visibleText();
-        const useRichText = end && !this.mediaMode && !this.cancelled;
+        const useRichText = end && !this.cancelled;
         const next = useRichText ? this.richText() : normalText;
         const shouldRemoveKeyboard = replyMarkup === null;
         if (next === this.lastSent && shouldRemoveKeyboard) {
@@ -443,7 +447,7 @@ export class TelegramStreamMessage {
                                 message_id: this.waitMessage!.message_id,
                                 caption: formatted,
                                 parse_mode: TELEGRAM_MARKDOWN_V2_PARSE_MODE,
-                                reply_markup: replyMarkup ?? this.emptyKeyboard(),
+                                reply_markup: replyMarkup ?? undefined,
                             }),
                             {
                                 method: "editMessageCaption",
@@ -466,12 +470,11 @@ export class TelegramStreamMessage {
                             }
                         );
                     if (result && result !== true) this.waitMessage = result;
-                    this.lastSent = next;
-                    await this.store();
                 }
             }
             if (shouldRemoveKeyboard) await this.removeKeyboard();
             this.lastSent = next;
+            await this.store();
         } catch (e) {
             const message = e instanceof Error ? e.message : String(e);
             if (shouldRemoveKeyboard && this.isMessageNotModified(message)) {
@@ -495,7 +498,7 @@ export class TelegramStreamMessage {
                                     chat_id: this.waitMessage!.chat.id,
                                     message_id: this.waitMessage!.message_id,
                                     caption: this.plainTextFallback(normalText),
-                                    reply_markup: replyMarkup ?? this.emptyKeyboard(),
+                                    reply_markup: replyMarkup ?? undefined,
                                 }),
                                 {
                                     method: "editMessageCaption",
@@ -515,7 +518,7 @@ export class TelegramStreamMessage {
                                     chatId: this.waitMessage.chat.id,
                                     chatType: this.waitMessage.chat.type,
                                 }
-                        );
+                            );
                         if (result && result !== true) this.waitMessage = result;
                     }
                     if (shouldRemoveKeyboard) await this.removeKeyboard();
@@ -531,13 +534,22 @@ export class TelegramStreamMessage {
     }
 
     async cancel(provider: string): Promise<void> {
+        if (this.cancelled) return;  // Already cancelled, prevent double-call
         if (this.timer) clearInterval(this.timer);
         this.timer = null;
         this.cancelled = true;
         this.cancelledProvider = provider;
         this.status = "";
         this.text = buildCancelledGenerationText(this.text, this.cancelledProvider, this.mediaMode ? TELEGRAM_CAPTION_LIMIT : this.telegramTextLimit);
-        await this.flush(this.regenerateKeyboard(), true);
+
+        // Bypass abort signal so the cancel flush isn't rejected
+        const savedSignal = this.abortSignal;
+        this.abortSignal = undefined;
+        try {
+            await this.flush(this.regenerateKeyboard(), true);
+        } finally {
+            this.abortSignal = savedSignal;
+        }
         await this.store();
     }
 
@@ -555,49 +567,7 @@ export class TelegramStreamMessage {
         const useDocument = this.sendImagesAsDocuments;
 
         if (!this.waitMessage) {
-            if (this.stream) return;
-
-            const upload = useDocument ? this.createImageUpload(image, attachment) : null;
-            try {
-                this.waitMessage = useDocument
-                    ? await this.sendImageAsDocument(upload!, next)
-                    : await (async () => {
-                        try {
-                            return await this.enqueueTelegramApiCall(
-                                () => bot.sendPhoto({
-                                    chat_id: this.sourceMessage.chat.id,
-                                    photo: image,
-                                    caption: formatTelegramMarkdownV2(next, Environment.waitThinkText),
-                                    parse_mode: TELEGRAM_MARKDOWN_V2_PARSE_MODE,
-                                    reply_parameters: {message_id: this.sourceMessage.message_id},
-                                }),
-                                {
-                                    method: "sendPhoto",
-                                    chatId: this.sourceMessage.chat.id,
-                                    chatType: this.sourceMessage.chat.type,
-                                }
-                            );
-                        } catch (e) {
-                            if (!isMarkupFailed(e as Error)) throw e;
-
-                            return await this.enqueueTelegramApiCall(
-                                () => bot.sendPhoto({
-                                    chat_id: this.sourceMessage.chat.id,
-                                    photo: image,
-                                    caption: escapeMarkdownV2Text(next).trim(),
-                                    reply_parameters: {message_id: this.sourceMessage.message_id},
-                                }),
-                                {
-                                    method: "sendPhoto",
-                                    chatId: this.sourceMessage.chat.id,
-                                    chatType: this.sourceMessage.chat.type,
-                                }
-                            );
-                        }
-                    })();
-            } finally {
-                if (upload) this.destroyUpload(upload);
-            }
+            this.waitMessage = await this.sendFreshImageMessage(image, attachment, next);
             this.mediaMode = true;
             this.lastSent = next;
             await this.storeMediaMessage(this.waitMessage, attachment);
@@ -623,7 +593,6 @@ export class TelegramStreamMessage {
                             caption: formatTelegramMarkdownV2(next, Environment.waitThinkText),
                             parse_mode: TELEGRAM_MARKDOWN_V2_PARSE_MODE,
                         },
-                    reply_markup: this.keyboard(),
                 }),
                 {
                     method: "editMessageMedia",
@@ -648,7 +617,6 @@ export class TelegramStreamMessage {
                                 media: image,
                                 caption: escapeMarkdownV2Text(next).trim(),
                             },
-                            reply_markup: this.keyboard(),
                         }),
                         {
                             method: "editMessageMedia",
@@ -677,26 +645,85 @@ export class TelegramStreamMessage {
                 }
             }
 
+            try {
+                this.waitMessage = await this.sendFreshImageMessage(image, attachment, next);
+                this.mediaMode = true;
+                this.lastSent = next;
+                await this.storeMediaMessage(this.waitMessage, attachment);
+                return;
+            } catch (fallbackError) {
+                logError(fallbackError instanceof Error ? fallbackError : String(fallbackError));
+            }
+
             if (!message.includes("message is not modified")) logError(e instanceof Error ? e : message);
         } finally {
             if (upload) this.destroyUpload(upload);
         }
     }
 
-    private async storeMediaMessage(sent: Message | null, attachment?: StoredAttachment): Promise<void> {
-        if (!sent || !attachment) return;
+    private async sendFreshImageMessage(image: Buffer, attachment: StoredAttachment | undefined, caption: string): Promise<Message> {
+        if (this.sendImagesAsDocuments) {
+            const upload = this.createImageUpload(image, attachment);
+            try {
+                return await this.sendImageAsDocumentWithFallback(upload, caption);
+            } finally {
+                this.destroyUpload(upload);
+            }
+        }
 
-        const stored: StoredMessage = {
+        try {
+            return await this.enqueueTelegramApiCall(
+                () => bot.sendPhoto({
+                    chat_id: this.sourceMessage.chat.id,
+                    photo: image,
+                    caption: formatTelegramMarkdownV2(caption, Environment.waitThinkText),
+                    parse_mode: TELEGRAM_MARKDOWN_V2_PARSE_MODE,
+                    reply_parameters: {message_id: this.sourceMessage.message_id},
+                }),
+                {
+                    method: "sendPhoto",
+                    chatId: this.sourceMessage.chat.id,
+                    chatType: this.sourceMessage.chat.type,
+                }
+            );
+        } catch (e) {
+            if (!isMarkupFailed(e as Error)) throw e;
+
+            return await this.enqueueTelegramApiCall(
+                () => bot.sendPhoto({
+                    chat_id: this.sourceMessage.chat.id,
+                    photo: image,
+                    caption: escapeMarkdownV2Text(caption).trim(),
+                    reply_parameters: {message_id: this.sourceMessage.message_id},
+                }),
+                {
+                    method: "sendPhoto",
+                    chatId: this.sourceMessage.chat.id,
+                    chatType: this.sourceMessage.chat.type,
+                }
+            );
+        }
+    }
+
+    private async storeMediaMessage(sent: Message | null, attachment?: StoredAttachment): Promise<void> {
+        if (!sent) return;
+
+        const stored = await MessageStore.get(sent.chat.id, sent.message_id);
+
+        const next: StoredMessage = {
             chatId: sent.chat.id,
             id: sent.message_id,
             replyToMessageId: sent.reply_to_message?.message_id ?? this.sourceMessage.message_id,
             fromId: sent.from?.id ?? 0,
             text: sent.caption ?? this.visibleText(),
             date: sent.date ?? Math.floor(Date.now() / 1000),
-            attachments: [attachment],
+            attachments: attachment
+                ? [attachment]
+                : stored?.attachments,
+            pipelineAudit: stored?.pipelineAudit,
         };
 
-        await MessageStore.put(stored);
+        await MessageStore.put(next);
     }
 
     private async sendArtifactUnsafe(file: TelegramArtifactFile): Promise<Message | null> {
@@ -819,6 +846,28 @@ export class TelegramStreamMessage {
         );
     }
 
+    private async sendImageAsDocumentWithFallback(upload: FileOptions, caption: string): Promise<Message> {
+        try {
+            return await this.sendImageAsDocument(upload, caption);
+        } catch (e) {
+            if (!isMarkupFailed(e as Error)) throw e;
+
+            return await this.enqueueTelegramApiCall(
+                () => bot.sendDocument({
+                    chat_id: this.sourceMessage.chat.id,
+                    document: upload,
+                    caption: escapeMarkdownV2Text(caption).trim(),
+                    reply_parameters: {message_id: this.sourceMessage.message_id},
+                }),
+                {
+                    method: "sendDocument",
+                    chatId: this.sourceMessage.chat.id,
+                    chatType: this.sourceMessage.chat.type,
+                }
+            );
+        }
+    }
+
     private async sendArtifactAsDocument(file: TelegramArtifactFile, caption: string): Promise<Message> {
         return this.enqueueTelegramApiCall(
             async () => {
@@ -933,23 +982,20 @@ export class TelegramStreamMessage {
     async discardResponseMessage(): Promise<void> {
         if (this.timer) clearInterval(this.timer);
         this.timer = null;
-
-        if (!this.waitMessage) return;
-
-        const message = this.waitMessage;
-        try {
-            await this.enqueueTelegramApiCall(
-                () => bot.deleteMessage({
-                    chat_id: message.chat.id,
-                    message_id: message.message_id,
-                }),
-                {method: "deleteMessage", chatId: message.chat.id, chatType: message.chat.type}
-            );
-            await MessageStore.delete(message.chat.id, message.message_id);
+        if (this.waitMessage) {
+            try {
+                await this.enqueueTelegramApiCall(
+                    () => bot.deleteMessage({
+                        chat_id: this.waitMessage!.chat.id,
+                        message_id: this.waitMessage!.message_id,
+                    }),
+                    {method: "deleteMessage", chatId: this.waitMessage.chat.id, chatType: this.waitMessage.chat.type}
+                );
+                await MessageStore.delete(this.waitMessage.chat.id, this.waitMessage.message_id);
+            } catch (e) {
+                logError(e instanceof Error ? e : String(e));
+            }
             this.waitMessage = null;
-        } catch (e) {
-            logError(e instanceof Error ? e : String(e));
-            await this.removeKeyboard();
         }
     }
 
@@ -969,4 +1015,5 @@ export class TelegramStreamMessage {
             logError(e instanceof Error ? e : String(e));
         }
     }
+
 }
