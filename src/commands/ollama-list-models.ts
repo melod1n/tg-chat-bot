@@ -1,6 +1,6 @@
-import {Environment} from "../common/environment";
-import {AiProvider} from "../model/ai-provider";
-import {ProviderListModelsCommand} from "./provider-model-command";
+import {Environment} from "../common/environment.js";
+import {AiProvider} from "../model/ai-provider.js";
+import {ProviderListModelsCommand} from "./provider-model-command.js";
 
 export class OllamaListModels extends ProviderListModelsCommand {
     constructor() {

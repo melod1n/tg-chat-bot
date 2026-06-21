@@ -1,9 +1,9 @@
-import {Command} from "../base/command";
+import {Command} from "../base/command.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {errorPlaceholder, logError, oldSendMessage} from "../util/utils";
-import {Requirements} from "../base/requirements";
-import {Requirement} from "../base/requirement";
-import {Environment} from "../common/environment";
+import {errorPlaceholder, logError, oldSendMessage} from "../util/utils.js";
+import {Requirements} from "../base/requirements.js";
+import {Requirement} from "../base/requirement.js";
+import {Environment} from "../common/environment.js";
 
 export class Ae extends Command {
     override argsMode = "required" as const;

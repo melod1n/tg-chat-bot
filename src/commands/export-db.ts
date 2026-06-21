@@ -1,15 +1,15 @@
-import {Command} from "../base/command";
+import {Command} from "../base/command.js";
 import {FileOptions} from "typescript-telegram-bot-api";
 import type {Message} from "typescript-telegram-bot-api";
-import {Requirements} from "../base/requirements";
-import {Requirement} from "../base/requirement";
-import {Environment} from "../common/environment";
+import {Requirements} from "../base/requirements.js";
+import {Requirement} from "../base/requirement.js";
+import {Environment} from "../common/environment.js";
 import fs from "node:fs";
-import {logError, replyToMessage, sendErrorPlaceholder} from "../util/utils";
-import {bot} from "../index";
-import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
-import {DatabaseManager} from "../db/database-manager";
-import type {DatabaseBackupArtifact} from "../db/database-manager";
+import {logError, replyToMessage, sendErrorPlaceholder} from "../util/utils.js";
+import {bot} from "../index.js";
+import {enqueueTelegramApiCall} from "../util/telegram-api-queue.js";
+import {DatabaseManager} from "../db/database-manager.js";
+import type {DatabaseBackupArtifact} from "../db/database-manager.js";
 
 export class ExportDb extends Command {
 

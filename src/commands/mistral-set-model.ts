@@ -1,6 +1,6 @@
-import {Environment} from "../common/environment";
-import {AiProvider} from "../model/ai-provider";
-import {ProviderSetModelCommand} from "./provider-model-command";
+import {Environment} from "../common/environment.js";
+import {AiProvider} from "../model/ai-provider.js";
+import {ProviderSetModelCommand} from "./provider-model-command.js";
 
 export class MistralSetModel extends ProviderSetModelCommand {
     constructor() {

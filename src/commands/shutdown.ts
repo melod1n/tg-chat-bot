@@ -1,10 +1,10 @@
-import {Command} from "../base/command";
+import {Command} from "../base/command.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {Requirements} from "../base/requirements";
-import {Requirement} from "../base/requirement";
-import {shutdown as shutdownApp} from "../index";
-import {delay, logError, randomValue, sendMessage} from "../util/utils";
-import {Environment} from "../common/environment";
+import {Requirements} from "../base/requirements.js";
+import {Requirement} from "../base/requirement.js";
+import {shutdown as shutdownApp} from "../index.js";
+import {delay, logError, randomValue, sendMessage} from "../util/utils.js";
+import {Environment} from "../common/environment.js";
 
 const timings = [1500, 2500];
 const timer = [3, 2, 1];

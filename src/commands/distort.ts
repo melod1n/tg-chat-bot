@@ -1,9 +1,9 @@
-import {Command} from "../base/command";
+import {Command} from "../base/command.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {downloadTelegramFile, extractImageFileId, logError, oldReplyToMessage, waveDistortSharp} from "../util/utils";
-import {bot} from "../index";
-import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
-import {Environment} from "../common/environment";
+import {downloadTelegramFile, extractImageFileId, logError, oldReplyToMessage, waveDistortSharp} from "../util/utils.js";
+import {bot} from "../index.js";
+import {enqueueTelegramApiCall} from "../util/telegram-api-queue.js";
+import {Environment} from "../common/environment.js";
 
 export class Distort extends Command {
     override command = "distort";

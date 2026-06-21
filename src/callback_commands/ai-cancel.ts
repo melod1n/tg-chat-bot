@@ -1,17 +1,17 @@
-import {CallbackCommand} from "../base/callback-command";
+import {CallbackCommand} from "../base/callback-command.js";
 import type {CallbackQuery, InlineKeyboardMarkup, Message} from "typescript-telegram-bot-api";
-import {abortAiRequest, getAiCancelRequest} from "../ai/cancel-registry";
-import {Requirements} from "../base/requirements";
-import {Requirement} from "../base/requirement";
-import {Environment} from "../common/environment";
-import {AiProvider} from "../model/ai-provider";
-import {MessageStore} from "../common/message-store";
-import {bot, botUser} from "../index";
-import {buildCancelledGenerationText, logError} from "../util/utils";
-import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
-import {formatTelegramMarkdownV2, TELEGRAM_MARKDOWN_V2_PARSE_MODE} from "../util/markdown-v2-renderer";
-import {buildAiRegenerateCallbackData} from "../ai/regenerate-callback";
-import {isAiProviderConfigured, resolveEffectiveAiProviderForUser} from "../common/user-ai-settings";
+import {abortAiRequest, getAiCancelRequest} from "../ai/cancel-registry.js";
+import {Requirements} from "../base/requirements.js";
+import {Requirement} from "../base/requirement.js";
+import {Environment} from "../common/environment.js";
+import {AiProvider} from "../model/ai-provider.js";
+import {MessageStore} from "../common/message-store.js";
+import {bot, botUser} from "../index.js";
+import {buildCancelledGenerationText, logError} from "../util/utils.js";
+import {enqueueTelegramApiCall} from "../util/telegram-api-queue.js";
+import {formatTelegramMarkdownV2, TELEGRAM_MARKDOWN_V2_PARSE_MODE} from "../util/markdown-v2-renderer.js";
+import {buildAiRegenerateCallbackData} from "../ai/regenerate-callback.js";
+import {isAiProviderConfigured, resolveEffectiveAiProviderForUser} from "../common/user-ai-settings.js";
 import {TELEGRAM_CAPTION_LIMIT, getTelegramTextLimit} from "../common/telegram-message-limits.js";
 
 export class AiCancel extends CallbackCommand {

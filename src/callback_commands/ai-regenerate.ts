@@ -1,14 +1,14 @@
 import type {CallbackQuery, Message} from "typescript-telegram-bot-api";
-import {CallbackCommand} from "../base/callback-command";
-import {Requirements} from "../base/requirements";
-import {Requirement} from "../base/requirement";
-import {MessageStore} from "../common/message-store";
-import type {StoredMessage} from "../model/stored-message";
-import {cutPrefixes, logError} from "../util/utils";
-import {runUnifiedAi} from "../ai/unified-ai-runner";
-import {AI_REGENERATE_CALLBACK, parseAiRegenerateCallbackData} from "../ai/regenerate-callback";
-import {resolveEffectiveAiProviderForUser} from "../common/user-ai-settings";
-import {Environment} from "../common/environment";
+import {CallbackCommand} from "../base/callback-command.js";
+import {Requirements} from "../base/requirements.js";
+import {Requirement} from "../base/requirement.js";
+import {MessageStore} from "../common/message-store.js";
+import type {StoredMessage} from "../model/stored-message.js";
+import {cutPrefixes, logError} from "../util/utils.js";
+import {runUnifiedAi} from "../ai/unified-ai-runner.js";
+import {AI_REGENERATE_CALLBACK, parseAiRegenerateCallbackData} from "../ai/regenerate-callback.js";
+import {resolveEffectiveAiProviderForUser} from "../common/user-ai-settings.js";
+import {Environment} from "../common/environment.js";
 
 export class AiRegenerate extends CallbackCommand {
     override data = AI_REGENERATE_CALLBACK;

@@ -1,11 +1,11 @@
-import {Command} from "../base/command";
-import {Requirements} from "../base/requirements";
-import {Requirement} from "../base/requirement";
+import {Command} from "../base/command.js";
+import {Requirements} from "../base/requirements.js";
+import {Requirement} from "../base/requirement.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {escapeHtml, logError, replyToMessage} from "../util/utils";
-import {Environment} from "../common/environment";
-import {createOllamaClient, resolveAiRuntimeTarget} from "../ai/ai-runtime-target";
-import {AiProvider} from "../model/ai-provider";
+import {escapeHtml, logError, replyToMessage} from "../util/utils.js";
+import {Environment} from "../common/environment.js";
+import {createOllamaClient, resolveAiRuntimeTarget} from "../ai/ai-runtime-target.js";
+import {AiProvider} from "../model/ai-provider.js";
 
 export class OllamaSearch extends Command {
     override command = ["s", "search"];

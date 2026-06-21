@@ -1,9 +1,9 @@
-import {Command} from "../base/command";
+import {Command} from "../base/command.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {logError, randomValue} from "../util/utils";
-import {bot} from "../index";
-import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
-import {Environment} from "../common/environment";
+import {logError, randomValue} from "../util/utils.js";
+import {bot} from "../index.js";
+import {enqueueTelegramApiCall} from "../util/telegram-api-queue.js";
+import {Environment} from "../common/environment.js";
 
 type DiceEmoji = "🎲" | "🎯" | "🏀" | "⚽" | "🎳" | "🎰";
 const emojis: readonly DiceEmoji[] = ["🎲", "🎯", "🏀", "⚽", "🎳", "🎰"];

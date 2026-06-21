@@ -1,11 +1,11 @@
-import {Command} from "../base/command";
-import {Requirements} from "../base/requirements";
-import {Requirement} from "../base/requirement";
+import {Command} from "../base/command.js";
+import {Requirements} from "../base/requirements.js";
+import {Requirement} from "../base/requirement.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {bot, botUser} from "../index";
-import {fullName, logError, oldReplyToMessage, oldSendMessage} from "../util/utils";
-import {Environment} from "../common/environment";
-import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
+import {bot, botUser} from "../index.js";
+import {fullName, logError, oldReplyToMessage, oldSendMessage} from "../util/utils.js";
+import {Environment} from "../common/environment.js";
+import {enqueueTelegramApiCall} from "../util/telegram-api-queue.js";
 
 export class Unban extends Command {
     override title = Environment.commandTitles.unban;

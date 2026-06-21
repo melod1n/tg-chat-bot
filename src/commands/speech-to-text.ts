@@ -1,15 +1,15 @@
 import type {Message} from "typescript-telegram-bot-api";
-import {Command} from "../base/command";
-import {isTranscribableAudioDownload, resolveSpeechToTextProviderForUser, transcribeSpeechDownloadsWithConfig} from "../ai/speech-to-text";
-import {attachmentsToDownloadedFiles, cacheMessageAttachments} from "../ai/telegram-attachments";
-import {MessageStore} from "../common/message-store";
-import type {StoredAttachment} from "../model/stored-attachment";
-import {logError, replyToMessage} from "../util/utils";
-import {Environment} from "../common/environment";
-import {parseProviderToken} from "../ai/provider-aliases";
-import {botUser} from "../index";
+import {Command} from "../base/command.js";
+import {isTranscribableAudioDownload, resolveSpeechToTextProviderForUser, transcribeSpeechDownloadsWithConfig} from "../ai/speech-to-text.js";
+import {attachmentsToDownloadedFiles, cacheMessageAttachments} from "../ai/telegram-attachments.js";
+import {MessageStore} from "../common/message-store.js";
+import type {StoredAttachment} from "../model/stored-attachment.js";
+import {logError, replyToMessage} from "../util/utils.js";
+import {Environment} from "../common/environment.js";
+import {parseProviderToken} from "../ai/provider-aliases.js";
+import {botUser} from "../index.js";
 import {getTelegramTextLimit} from "../common/telegram-message-limits.js";
-import {resolveAiProviderInstanceRuntimeConfigForProvider} from "../common/user-ai-settings";
+import {resolveAiProviderInstanceRuntimeConfigForProvider} from "../common/user-ai-settings.js";
 
 async function collectStoredAttachments(msg: Message | undefined): Promise<StoredAttachment[]> {
     if (!msg) return [];

@@ -1,11 +1,11 @@
-import {Command} from "../base/command";
+import {Command} from "../base/command.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {Requirements} from "../base/requirements";
-import {Requirement} from "../base/requirement";
-import {Environment} from "../common/environment";
-import {escapePlainMarkdownV2, fullName, logError, replyToMessage, sendErrorPlaceholder} from "../util/utils";
-import type {StoredUser} from "../model/stored-user";
-import {UserStore} from "../common/user-store";
+import {Requirements} from "../base/requirements.js";
+import {Requirement} from "../base/requirement.js";
+import {Environment} from "../common/environment.js";
+import {escapePlainMarkdownV2, fullName, logError, replyToMessage, sendErrorPlaceholder} from "../util/utils.js";
+import type {StoredUser} from "../model/stored-user.js";
+import {UserStore} from "../common/user-store.js";
 
 export class AdminsList extends Command {
 

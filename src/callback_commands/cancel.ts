@@ -1,5 +1,5 @@
-import {CallbackCommand} from "../base/callback-command";
-import {Environment} from "../common/environment";
+import {CallbackCommand} from "../base/callback-command.js";
+import {Environment} from "../common/environment.js";
 
 export class Cancel extends CallbackCommand {
 

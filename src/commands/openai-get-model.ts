@@ -1,6 +1,6 @@
-import {Environment} from "../common/environment";
-import {AiProvider} from "../model/ai-provider";
-import {ProviderGetModelCommand} from "./provider-model-command";
+import {Environment} from "../common/environment.js";
+import {AiProvider} from "../model/ai-provider.js";
+import {ProviderGetModelCommand} from "./provider-model-command.js";
 
 export class OpenAIGetModel extends ProviderGetModelCommand {
     constructor() {

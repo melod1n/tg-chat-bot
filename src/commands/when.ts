@@ -1,7 +1,7 @@
-import {Command} from "../base/command";
-import {getRandomInt, getRangedRandomInt, logError, oldReplyToMessage} from "../util/utils";
+import {Command} from "../base/command.js";
+import {getRandomInt, getRangedRandomInt, logError, oldReplyToMessage} from "../util/utils.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {Environment} from "../common/environment";
+import {Environment} from "../common/environment.js";
 
 export class When extends Command {
     override command = ["when", "когда"];

@@ -1,7 +1,7 @@
-import {Command} from "../base/command";
+import {Command} from "../base/command.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {logError, randomValue, replyToMessage} from "../util/utils";
-import {Environment} from "../common/environment";
+import {logError, randomValue, replyToMessage} from "../util/utils.js";
+import {Environment} from "../common/environment.js";
 
 export class PrefixResponse extends Command {
     override async execute(msg: Message): Promise<void> {

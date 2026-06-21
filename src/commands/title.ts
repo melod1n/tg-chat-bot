@@ -1,11 +1,11 @@
-import {Command} from "../base/command";
+import {Command} from "../base/command.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {Requirements} from "../base/requirements";
-import {Requirement} from "../base/requirement";
-import {logError, oldReplyToMessage} from "../util/utils";
-import {bot} from "../index";
-import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
-import {Environment} from "../common/environment";
+import {Requirements} from "../base/requirements.js";
+import {Requirement} from "../base/requirement.js";
+import {logError, oldReplyToMessage} from "../util/utils.js";
+import {bot} from "../index.js";
+import {enqueueTelegramApiCall} from "../util/telegram-api-queue.js";
+import {Environment} from "../common/environment.js";
 
 export class Title extends Command {
     override command = "title";

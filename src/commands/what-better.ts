@@ -1,7 +1,7 @@
-import {Command} from "../base/command";
-import {logError, oldSendMessage, randomValue} from "../util/utils";
+import {Command} from "../base/command.js";
+import {logError, oldSendMessage, randomValue} from "../util/utils.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {Environment} from "../common/environment";
+import {Environment} from "../common/environment.js";
 
 export class WhatBetter extends Command {
     override command = ["what", "что"];

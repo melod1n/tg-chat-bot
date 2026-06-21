@@ -1,14 +1,14 @@
-import {Command} from "../base/command";
+import {Command} from "../base/command.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {Requirements} from "../base/requirements";
-import {Requirement} from "../base/requirement";
-import {bot} from "../index";
-import {DatabaseManager} from "../db/database-manager";
-import type {DatabaseBackupPayload} from "../db/database-manager";
-import {downloadTelegramFile, logError, replyToMessage, sendErrorPlaceholder} from "../util/utils";
-import {Environment} from "../common/environment";
-import {MessageStore} from "../common/message-store";
-import {UserStore} from "../common/user-store";
+import {Requirements} from "../base/requirements.js";
+import {Requirement} from "../base/requirement.js";
+import {bot} from "../index.js";
+import {DatabaseManager} from "../db/database-manager.js";
+import type {DatabaseBackupPayload} from "../db/database-manager.js";
+import {downloadTelegramFile, logError, replyToMessage, sendErrorPlaceholder} from "../util/utils.js";
+import {Environment} from "../common/environment.js";
+import {MessageStore} from "../common/message-store.js";
+import {UserStore} from "../common/user-store.js";
 
 export class ImportDb extends Command {
     override command = ["importdb"];

@@ -1,7 +1,7 @@
-import {Command} from "../base/command";
+import {Command} from "../base/command.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {getRangedRandomInt, logError, oldReplyToMessage} from "../util/utils";
-import {Environment} from "../common/environment";
+import {getRangedRandomInt, logError, oldReplyToMessage} from "../util/utils.js";
+import {Environment} from "../common/environment.js";
 
 export class Coin extends Command {
     override title = Environment.commandTitles.coin;

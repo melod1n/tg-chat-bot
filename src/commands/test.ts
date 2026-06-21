@@ -1,7 +1,7 @@
-import {Command} from "../base/command";
+import {Command} from "../base/command.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {logError, oldReplyToMessage, randomValue} from "../util/utils";
-import {Environment} from "../common/environment";
+import {logError, oldReplyToMessage, randomValue} from "../util/utils.js";
+import {Environment} from "../common/environment.js";
 
 export class Test extends Command {
     override regexp = /^(test|тест|еуые|ntcn|инноке(нтий|ш|нтич))$/i;

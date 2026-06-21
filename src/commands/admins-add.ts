@@ -1,10 +1,10 @@
-import {Command} from "../base/command";
+import {Command} from "../base/command.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {Requirements} from "../base/requirements";
-import {Requirement} from "../base/requirement";
-import {fullName, logError, oldSendMessage} from "../util/utils";
-import {Environment} from "../common/environment";
-import {botUser} from "../index";
+import {Requirements} from "../base/requirements.js";
+import {Requirement} from "../base/requirement.js";
+import {fullName, logError, oldSendMessage} from "../util/utils.js";
+import {Environment} from "../common/environment.js";
+import {botUser} from "../index.js";
 
 export class AdminsAdd extends Command {
     override command = "addAdmin";

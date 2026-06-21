@@ -1,10 +1,10 @@
 import type {Message} from "typescript-telegram-bot-api";
-import {ChatCommand} from "../base/chat-command";
-import {Requirements} from "../base/requirements";
-import {Requirement} from "../base/requirement";
-import {AiProvider} from "../model/ai-provider";
-import {runUnifiedAi} from "../ai/unified-ai-runner";
-import {Environment} from "../common/environment";
+import {ChatCommand} from "../base/chat-command.js";
+import {Requirements} from "../base/requirements.js";
+import {Requirement} from "../base/requirement.js";
+import {AiProvider} from "../model/ai-provider.js";
+import {runUnifiedAi} from "../ai/unified-ai-runner.js";
+import {Environment} from "../common/environment.js";
 
 export class OllamaChat extends ChatCommand {
     override command = ["ollama", "ollama-chat", "ollama-voice", "think", "think-voice"];

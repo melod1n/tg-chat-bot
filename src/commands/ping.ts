@@ -1,7 +1,7 @@
-import {logError, sendMessage} from "../util/utils";
+import {logError, sendMessage} from "../util/utils.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {Command} from "../base/command";
-import {Environment} from "../common/environment";
+import {Command} from "../base/command.js";
+import {Environment} from "../common/environment.js";
 
 export class Ping extends Command {
     override title = Environment.commandTitles.ping;

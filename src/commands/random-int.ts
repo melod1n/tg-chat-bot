@@ -1,7 +1,7 @@
-import {Command} from "../base/command";
-import {getRandomInt, logError, oldSendMessage} from "../util/utils";
+import {Command} from "../base/command.js";
+import {getRandomInt, logError, oldSendMessage} from "../util/utils.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {Environment} from "../common/environment";
+import {Environment} from "../common/environment.js";
 
 export class RandomInt extends Command {
     override argsMode = "optional" as const;

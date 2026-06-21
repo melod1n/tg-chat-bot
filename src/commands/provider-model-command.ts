@@ -1,13 +1,13 @@
 import type {Message} from "typescript-telegram-bot-api";
-import {Command} from "../base/command";
-import {Requirement} from "../base/requirement";
-import {Requirements} from "../base/requirements";
-import {createOllamaClient, resolveAiRuntimeTarget} from "../ai/ai-runtime-target";
-import {formatRuntimeModelInfo, getRuntimeModel, listProviderModels, setRuntimeModel} from "../ai/provider-model-runtime";
-import {Environment} from "../common/environment";
-import {AiProvider} from "../model/ai-provider";
-import {appLogger} from "../logging/logger";
-import {escapeHtml, logError, replyToMessage} from "../util/utils";
+import {Command} from "../base/command.js";
+import {Requirement} from "../base/requirement.js";
+import {Requirements} from "../base/requirements.js";
+import {createOllamaClient, resolveAiRuntimeTarget} from "../ai/ai-runtime-target.js";
+import {formatRuntimeModelInfo, getRuntimeModel, listProviderModels, setRuntimeModel} from "../ai/provider-model-runtime.js";
+import {Environment} from "../common/environment.js";
+import {AiProvider} from "../model/ai-provider.js";
+import {appLogger} from "../logging/logger.js";
+import {escapeHtml, logError, replyToMessage} from "../util/utils.js";
 
 const logger = appLogger.child("commands:models");
 

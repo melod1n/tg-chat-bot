@@ -1,8 +1,8 @@
-import {Command} from "../base/command";
-import {logError, replyToMessage} from "../util/utils";
+import {Command} from "../base/command.js";
+import {logError, replyToMessage} from "../util/utils.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {Environment} from "../common/environment";
-import {ShellCommandRunner} from "../util/shell-command-runner";
+import {Environment} from "../common/environment.js";
+import {ShellCommandRunner} from "../util/shell-command-runner.js";
 
 export class SystemInfo extends Command {
     override title = Environment.commandTitles.systemInfo;

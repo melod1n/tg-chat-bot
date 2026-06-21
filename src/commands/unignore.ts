@@ -1,10 +1,10 @@
-import {Command} from "../base/command";
-import {Requirements} from "../base/requirements";
-import {Requirement} from "../base/requirement";
-import {fullName, logError, oldSendMessage} from "../util/utils";
+import {Command} from "../base/command.js";
+import {Requirements} from "../base/requirements.js";
+import {Requirement} from "../base/requirement.js";
+import {fullName, logError, oldSendMessage} from "../util/utils.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {botUser} from "../index";
-import {Environment} from "../common/environment";
+import {botUser} from "../index.js";
+import {Environment} from "../common/environment.js";
 
 export class Unignore extends Command {
     override title = Environment.commandTitles.unignore;

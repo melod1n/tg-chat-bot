@@ -1,9 +1,9 @@
 import type {Message} from "typescript-telegram-bot-api";
-import {chatCommandToString, delay, logError, sendMessage} from "../util/utils";
-import {Command} from "../base/command";
-import {commands} from "../index";
-import {TelegramError} from "typescript-telegram-bot-api/dist/errors";
-import {Environment} from "../common/environment";
+import {chatCommandToString, delay, logError, sendMessage} from "../util/utils.js";
+import {Command} from "../base/command.js";
+import {commands} from "../index.js";
+import {TelegramError} from "typescript-telegram-bot-api/dist/errors.js";
+import {Environment} from "../common/environment.js";
 
 export class Help extends Command {
     override command = ["h", "help"];

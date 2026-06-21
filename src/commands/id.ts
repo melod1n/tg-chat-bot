@@ -1,7 +1,7 @@
-import {Command} from "../base/command";
+import {Command} from "../base/command.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {logError, oldReplyToMessage} from "../util/utils";
-import {Environment} from "../common/environment";
+import {logError, oldReplyToMessage} from "../util/utils.js";
+import {Environment} from "../common/environment.js";
 
 export class Id extends Command {
     override title = Environment.commandTitles.id;

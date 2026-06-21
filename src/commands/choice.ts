@@ -1,9 +1,9 @@
-import {Command} from "../base/command";
+import {Command} from "../base/command.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {logError, oldReplyToMessage, randomValue} from "../util/utils";
-import {prepareTelegramMarkdownV2} from "../util/markdown-v2-renderer";
-import {Environment} from "../common/environment";
-import {appLogger} from "../logging/logger";
+import {logError, oldReplyToMessage, randomValue} from "../util/utils.js";
+import {prepareTelegramMarkdownV2} from "../util/markdown-v2-renderer.js";
+import {Environment} from "../common/environment.js";
+import {appLogger} from "../logging/logger.js";
 
 const logger = appLogger.child("command:choice");
 

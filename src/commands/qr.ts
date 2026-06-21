@@ -1,10 +1,10 @@
-import {Command} from "../base/command";
+import {Command} from "../base/command.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {escapeHtml, extractMessagePayload, logError, replyToMessage} from "../util/utils";
-import {bot, botUser} from "../index";
+import {escapeHtml, extractMessagePayload, logError, replyToMessage} from "../util/utils.js";
+import {bot, botUser} from "../index.js";
 import QRCode from "qrcode";
-import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
-import {Environment} from "../common/environment";
+import {enqueueTelegramApiCall} from "../util/telegram-api-queue.js";
+import {Environment} from "../common/environment.js";
 
 export class Qr extends Command {
 
