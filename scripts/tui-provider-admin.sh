@@ -1,186 +1,581 @@
 #!/usr/bin/env bash
 # ==========================================================================
-# tui-provider-admin.sh — POSIX-friendly TUI for managing AI provider instances
-# Dependencies: bash, whiptail, sqlite3, jq
-# Usage: ./scripts/tui-provider-admin.sh
+# tui-provider-admin.sh — fzf-based TUI for managing AI provider instances
+#   enter/→ = edit | ctrl-d = delete | ctrl-n = create | esc = quit
 # ==========================================================================
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SELF="$0"
+SCRIPT_DIR="$(cd "$(dirname "$SELF")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 DB="$PROJECT_DIR/data/database.db"
 
-if [[ ! -f "$DB" ]]; then
-    echo "ERROR: Database not found at $DB" >&2
-    exit 1
-fi
-
-# Check dependencies silently
-for dep in whiptail sqlite3 jq; do
+# ------------------------------------------------------------------
+# Dependency checks
+# ------------------------------------------------------------------
+for dep in fzf sqlite3 jq; do
     command -v "$dep" >/dev/null 2>&1 || { echo "ERROR: $dep is required but not found." >&2; exit 1; }
 done
 
 # ------------------------------------------------------------------
-# Helpers
+# Constants
 # ------------------------------------------------------------------
 PROVIDER_TYPES=("OLLAMA" "MISTRAL" "OPENAI" "OPENAI_COMPATIBLE")
 TIERS=("creator" "admin" "user")
 
-sql() { sqlite3 -separator $'\t' "$DB" "$@"; }
-now() { date -u +"%Y-%m-%dT%H:%M:%S.000Z"; }
+declare -A CAP_LABEL
+CAP_LABEL=(
+    [chat]="💬 Chat"
+    [vision]="👁️  Vision"
+    [ocr]="📄 OCR"
+    [thinking]="🧠 Thinking"
+    [extendedThinking]="🧠 Extended Thinking"
+    [tools]="🔧 Tools"
+    [memoryCompress]="🗜️  Memory Compress"
+    [toolRank]="🏆 Tool Rank"
+    [audio]="🔊 Audio"
+    [documents]="📁 Documents"
+    [outputImages]="🖼️  Output Images"
+    [speechToText]="🎤 Speech→Text"
+    [textToSpeech]="🔊 Text→Speech"
+)
 
-safe_msgbox() {
-    whiptail --title "$1" --msgbox "$2" 12 60 2>/dev/null || true
+# ------------------------------------------------------------------
+# SQL helpers
+# ------------------------------------------------------------------
+sql()          { sqlite3 -separator $'\t' "$DB" "$@"; }
+now()          { date -u +"%Y-%m-%dT%H:%M:%S.000Z"; }
+s_escape()     { printf '%s' "${1//\'/\'\'}"; }
+json_get()     { sql "SELECT COALESCE(json_extract(configJson, '$.$1'), '') FROM ai_provider_instances WHERE id=$2"; }
+json_get_chat(){ sql "SELECT COALESCE(json_extract(configJson, '$.targets.chat.$1'), '') FROM ai_provider_instances WHERE id=$2"; }
+json_has()     { [[ -n "$(json_get "$1" "$2")" && "$(json_get "$1" "$2")" != "null" ]]; }
+
+# ------------------------------------------------------------------
+# Terminal helpers
+# ------------------------------------------------------------------
+bold()   { tput bold; echo -n "$*"; tput sgr0; }
+red()    { tput setaf 1; echo -n "$*"; tput sgr0; }
+green()  { tput setaf 2; echo -n "$*"; tput sgr0; }
+yellow() { tput setaf 3; echo -n "$*"; tput sgr0; }
+cyan()   { tput setaf 6; echo -n "$*"; tput sgr0; }
+gray()   { tput setaf 8; echo -n "$*"; tput sgr0; }
+dim()    { tput dim; echo -n "$*"; tput sgr0; }
+
+# ------------------------------------------------------------------
+# Preview mode helpers (called via fzf --preview)
+# ------------------------------------------------------------------
+preview_provider_raw() {
+    local raw="$*"
+    local id="${raw%% *}"  # first field = ID
+    [[ -z "$id" || ! "$id" =~ ^[0-9]+$ ]] && { echo "Select a provider ↑"; exit 0; }
+    preview_provider "$id"
 }
 
-# ------------------------------------------------------------------
-# Provider list as whiptail menu items
-# Returns: tab-separated id|type|enabled|displayName|sortOrder|isDefault|legacyKey|model
-# ------------------------------------------------------------------
-list_providers() {
-    # Get all provider instances with their chat model extracted from configJson
-    sql "
-        SELECT 
-            p.id || '|' || 
-            p.providerType || '|' ||
-            CASE p.enabled WHEN 1 THEN '✅' ELSE '❌' END || '|' ||
-            p.displayName || '|' ||
-            p.sortOrder || '|' ||
-            CASE p.isDefault WHEN 1 THEN '⭐' ELSE ' ' END || '|' ||
-            COALESCE(p.legacyKey, '') || '|' ||
-            COALESCE(
-                json_extract(p.configJson, '$.targets.chat.model'),
-                '—'
-            )
-        FROM ai_provider_instances p
-        ORDER BY p.sortOrder, p.id
-    " 2>/dev/null
-}
-
-# ------------------------------------------------------------------
-# Get full detail of a provider
-# ------------------------------------------------------------------
-get_provider_detail() {
+preview_provider() {
     local id="$1"
     local detail
     detail=$(sql "
-        SELECT 
-            'ID: ' || p.id || '\n' ||
-            'Type: ' || p.providerType || '\n' ||
-            'Display: ' || p.displayName || '\n' ||
-            'Enabled: ' || CASE p.enabled WHEN 1 THEN 'Yes' ELSE 'No' END || '\n' ||
-            'Sort order: ' || p.sortOrder || '\n' ||
-            'Default: ' || CASE p.isDefault WHEN 1 THEN 'Yes' ELSE 'No' END || '\n' ||
-            'Legacy key: ' || COALESCE(p.legacyKey, '(none)') || '\n' ||
-            'Model: ' || COALESCE(json_extract(p.configJson, '$.targets.chat.model'), '(not set)') || '\n' ||
-            'Base URL: ' || COALESCE(json_extract(p.configJson, '$.targets.chat.baseUrl'), '(not set)') || '\n' ||
-            'API Key: ' || CASE 
-                WHEN json_extract(p.configJson, '$.targets.chat.apiKey') IS NOT NULL 
-                THEN substr(COALESCE(json_extract(p.configJson, '$.targets.chat.apiKey'), ''), 1, 12) || '...' 
-                ELSE '(not set)' 
+        SELECT
+            '  ID:          ' || p.id || '\n' ||
+            '  Type:        ' || p.providerType || '\n' ||
+            '  Display:     ' || p.displayName || '\n' ||
+            '  Enabled:     ' || CASE p.enabled WHEN 1 THEN 'Yes' ELSE 'No' END || '\n' ||
+            '  Order:       ' || p.sortOrder || '\n' ||
+            '  Default:     ' || CASE p.isDefault WHEN 1 THEN 'Yes' ELSE 'No' END || '\n' ||
+            '  Updated:     ' || substr(p.updatedAt, 1, 16) || '\n' ||
+            '\n  Chat targets:\n' ||
+            '    Model:     ' || COALESCE(json_extract(p.configJson, '\$.targets.chat.model'), '—') || '\n' ||
+            '    Base URL:  ' || COALESCE(json_extract(p.configJson, '\$.targets.chat.baseUrl'), '—') || '\n' ||
+            '    API Key:   ' || CASE
+                WHEN json_extract(p.configJson, '\$.targets.chat.apiKey') IS NOT NULL
+                THEN substr(COALESCE(json_extract(p.configJson, '\$.targets.chat.apiKey'), ''), 1, 14) || '…'
+                ELSE '—'
             END || '\n' ||
-            'Tiers: ' || COALESCE(
-                (SELECT group_concat(t.tier, ', ') 
-                 FROM ai_provider_instance_tiers t 
-                 WHERE t.providerInstanceId = p.id),
-                '(none)'
+            '\n  Other capabilities with own config:\n' ||
+            COALESCE(
+                (SELECT group_concat('    • ' || key, '\n')
+                 FROM json_each(json_extract(p.configJson, '\$.targets'))
+                 WHERE key != 'chat' AND value IS NOT NULL AND json_type(value) = 'object'
+                   AND (json_extract(value, '\$.model') IS NOT NULL
+                     OR json_extract(value, '\$.baseUrl') IS NOT NULL
+                     OR json_extract(value, '\$.apiKey') IS NOT NULL)
+                ),
+                '    (all inherit from chat)'
             ) || '\n' ||
-            'Created: ' || p.createdAt || '\n' ||
-            'Updated: ' || p.updatedAt
+            '\n  Tiers:\n' ||
+            '    ' || COALESCE(
+                (SELECT group_concat(t.tier, ', ')
+                 FROM ai_provider_instance_tiers t
+                 WHERE t.providerInstanceId = p.id),
+                '—'
+            )
         FROM ai_provider_instances p
         WHERE p.id = $id
-    " 2>/dev/null)
-    echo "$detail"
+    ")
+    printf "%b
+" "$detail"
 }
 
 # ------------------------------------------------------------------
-# Get single field value
+# fzf list: providers
 # ------------------------------------------------------------------
-get_field() {
-    local id="$1" field="$2"
-    sql "SELECT $field FROM ai_provider_instances WHERE id = $id"
+list_providers_fzf() {
+    sql "
+        SELECT p.id || ' │ ' ||
+               CASE p.enabled WHEN 1 THEN '✅' ELSE '❌' END || ' │ ' ||
+               printf('%-18s', p.providerType) || ' │ ' ||
+               printf('%-25s', p.displayName) || ' │ ' ||
+               COALESCE(json_extract(p.configJson, '\$.targets.chat.model'), '—')
+        FROM ai_provider_instances p
+        ORDER BY p.sortOrder, p.id
+    "
 }
 
 # ------------------------------------------------------------------
-# Get configJson chat field
+# Show status message
 # ------------------------------------------------------------------
-get_chat_config() {
-    local id="$1" field="$2"
-    sql "SELECT json_extract(configJson, '$.targets.chat.$field') FROM ai_provider_instances WHERE id = $id"
+status() {
+    echo ""
+    echo "  $(green '✓') $*"
+    echo ""
+    sleep 1
+}
+
+error_msg() {
+    echo ""
+    echo "  $(red '✗') $*"
+    echo ""
+    read -rp "  Press Enter to continue..."
 }
 
 # ------------------------------------------------------------------
-# Display: View all providers / detail
+# Text input with prefill
 # ------------------------------------------------------------------
-action_view() {
-    local rows=()
-    while IFS='|' read -r info; do
-        [[ -z "$info" ]] && continue
-        local id="${info%%|*}"; local rest="${info#*|}"
-        local type="${rest%%|*}"; rest="${rest#*|}"
-        local enabled="${rest%%|*}"; rest="${rest#*|}"
-        local name="${rest%%|*}"; rest="${rest#*|}"
-        local model="${rest##*|}"
-        # tag: "$enabled $type | $name | $model"
-        rows+=("$id" "  $enabled $type | $name | $model")
-    done < <(list_providers)
-
-    if [[ ${#rows[@]} -eq 0 ]]; then
-        safe_msgbox "Providers" "No provider instances found."
-        return
+input() {
+    local prompt="$1" default="${2:-}" outvar="$3" is_secret="${4:-0}"
+    local display
+    if [[ -n "$default" ]]; then
+        display="$prompt [$default]: "
+    else
+        display="$prompt: "
     fi
-
-    local selected
-    selected=$(whiptail --title "AI Provider Instances" \
-        --menu "Select a provider for details, or Cancel to go back." \
-        20 80 10 "${rows[@]}" 2>&1 >/dev/tty) || return
-
-    local detail
-    detail=$(get_provider_detail "$selected")
-    whiptail --title "Provider #$selected" --msgbox "$detail" 22 70 2>/dev/null || true
+    local val
+    if [[ "$is_secret" == "1" ]]; then
+        echo -n "  $display"
+        stty -echo
+        read -r val
+        stty echo
+        echo ""
+    else
+        read -rp "  $display" -e -i "$default" val
+    fi
+    val="${val:-$default}"
+    printf -v "$outvar" '%s' "$val"
 }
 
 # ------------------------------------------------------------------
-# Create provider
+# =====================  EDIT PROVIDER  ==========================
 # ------------------------------------------------------------------
-action_create() {
-    # Step 1: Select provider type
-    local type_options=()
-    for t in "${PROVIDER_TYPES[@]}"; do
-        type_options+=("$t" "" "OFF")
-    done
-    # Default to OPENAI_COMPATIBLE selected
-    local type_idx=3  # OPENAI_COMPATIBLE is index 3 in the array (0-based)
-    type_options[$((type_idx * 3 + 2))]="ON"
+edit_provider() {
+    local id="$1"
+    local name type_
+    name=$(sql "SELECT displayName FROM ai_provider_instances WHERE id=$id")
+    type_=$(sql "SELECT providerType FROM ai_provider_instances WHERE id=$id")
 
+    local header="Editing: #$id — $(yellow "$name") ($type_)"
+
+    while true; do
+        # Build menu dynamically
+        local menu=""
+
+        # Info section
+        local display cur_enabled cur_sort cur_default
+        display=$(sql "SELECT displayName FROM ai_provider_instances WHERE id=$id")
+        cur_enabled=$(sql "SELECT enabled FROM ai_provider_instances WHERE id=$id")
+        cur_sort=$(sql "SELECT sortOrder FROM ai_provider_instances WHERE id=$id")
+        cur_default=$(sql "SELECT isDefault FROM ai_provider_instances WHERE id=$id")
+
+        local enabled_str="Enabled"
+        [[ "$cur_enabled" == "1" ]] && enabled_str="✅ Enabled" || enabled_str="❌ Disabled"
+        local default_str="Default"
+        [[ "$cur_default" == "1" ]] && default_str="⭐ Default" || default_str="  Default"
+
+        menu+="📝 Display Name: $(yellow "$display")"$'\n'
+        menu+="${enabled_str}"$'\n'
+        menu+="📊 Sort Order: $(yellow "$cur_sort")"$'\n'
+        menu+="${default_str}"$'\n'
+        menu+="$dim─────────────"$'\n'
+        menu+="🎯 Capabilities"$'\n'
+        menu+="$dim─────────────"$'\n'
+        menu+="👥 Manage Tiers"$'\n'
+        menu+="$dim─────────────"$'\n'
+        menu+="🗑️  Delete Provider"$'\n'
+        menu+="↩️  Back"$'\n'
+
+        local choice
+        choice=$(echo "$menu" | fzf \
+            --prompt="Edit > " \
+            --header="$header" \
+            --no-preview \
+            --height=16 \
+            --ansi \
+        ) || break
+
+        case "${choice%%$'\n'*}" in
+            "📝 Display Name:"*)
+                local new_name
+                input "New display name" "$display" new_name
+                [[ -n "$new_name" ]] || continue
+                sql "UPDATE ai_provider_instances SET displayName='$(s_escape "$new_name")', updatedAt='$(now)' WHERE id=$id"
+                status "Display name → $new_name"
+                ;;
+            "✅ Enabled"*|"❌ Disabled"*)
+                local new_enabled
+                if [[ "$cur_enabled" == "1" ]]; then
+                    echo -n "  $(yellow 'Disable? [y/N]') "
+                    read -r ans
+                    [[ "${ans,,}" == "y" ]] && new_enabled=0 || continue
+                else
+                    echo -n "  $(green 'Enable? [y/N]') "
+                    read -r ans
+                    [[ "${ans,,}" == "y" ]] && new_enabled=1 || continue
+                fi
+                sql "UPDATE ai_provider_instances SET enabled=$new_enabled, updatedAt='$(now)' WHERE id=$id"
+                [[ "$new_enabled" == "1" ]] && status "Enabled" || status "Disabled"
+                ;;
+            "📊 Sort Order:"*)
+                local new_sort
+                input "Sort order (number)" "$cur_sort" new_sort
+                [[ "$new_sort" =~ ^[0-9]+$ ]] || { error_msg "Must be a number"; continue; }
+                sql "UPDATE ai_provider_instances SET sortOrder=$new_sort, updatedAt='$(now)' WHERE id=$id"
+                status "Sort order → $new_sort"
+                ;;
+            "⭐ Default"*|"  Default"*)
+                if [[ "$cur_default" == "1" ]]; then
+                    sql "UPDATE ai_provider_instances SET isDefault=0 WHERE id=$id"
+                    status "Unset as default"
+                else
+                    sql "UPDATE ai_provider_instances SET isDefault=0; UPDATE ai_provider_instances SET isDefault=1, updatedAt='$(now)' WHERE id=$id"
+                    status "Set as default"
+                fi
+                ;;
+            "🎯 Capabilities"|$"🎯 Capabilities")
+                edit_capabilities "$id"
+                ;;
+            "👥 Manage Tiers"|$"👥 Manage Tiers")
+                edit_tiers "$id"
+                ;;
+            "🗑️  Delete Provider"|$"🗑️  Delete Provider")
+                echo ""
+                echo "  $(red '⚠️  DELETE provider #$id — $name?')"
+                echo -n "  Type $(red 'yes') to confirm: "
+                read -r ans
+                if [[ "$ans" == "yes" ]]; then
+                    sql "DELETE FROM ai_provider_instance_tiers WHERE providerInstanceId=$id"
+                    sql "DELETE FROM ai_provider_instances WHERE id=$id"
+                    status "Deleted provider #$id"
+                    return
+                else
+                    status "Cancelled"
+                fi
+                ;;
+            "↩️  Back"|$"↩️  Back"|"Back"*)
+                break
+                ;;
+        esac
+    done
+}
+
+# ------------------------------------------------------------------
+# Edit capabilities
+# ------------------------------------------------------------------
+edit_capabilities() {
+    local id="$1"
+    local type_ name chat_model
+    type_=$(sql "SELECT providerType FROM ai_provider_instances WHERE id=$id")
+    name=$(sql "SELECT displayName FROM ai_provider_instances WHERE id=$id")
+    chat_model=$(json_get_chat "model" "$id")
+
+    local header_escaped="Capabilities: #$id — $name  (chat fallback: $chat_model)"
+
+    while true; do
+        local caps_menu=""
+        for cap in "${!CAP_LABEL[@]}"; do
+            local cap_key="targets.$cap"
+            local cap_model cap_base cap_key_present inherits
+            cap_model=$(json_get "$cap_key.model" "$id")
+            cap_base=$(json_get "$cap_key.baseUrl" "$id")
+            cap_key_present=$(json_get "$cap_key.apiKey" "$id")
+
+            if [[ "$cap" == "chat" ]]; then
+                # Chat is always present
+                caps_menu+="${CAP_LABEL[$cap]}: $(green "$cap_model")"
+                [[ -n "$cap_base" && "$cap_base" != "null" ]] && caps_menu+=" @ $cap_base"
+                caps_menu+=$'\n'
+            elif [[ -n "$cap_model" && "$cap_model" != "null" ]]; then
+                # Has own config
+                caps_menu+="${CAP_LABEL[$cap]}: $(green "$cap_model")"
+                [[ -n "$cap_base" && "$cap_base" != "null" ]] && caps_menu+=" @ $cap_base"
+                [[ -n "$cap_key_present" && "$cap_key_present" != "null" ]] && caps_menu+=" $(dim '[key]')"
+                caps_menu+=$'\n'
+            else
+                # Inherits from chat
+                caps_menu+="${CAP_LABEL[$cap]}: $(gray "$chat_model (from chat)")"$'\n'
+            fi
+        done
+        caps_menu+="↩️  Back"
+
+        local choice
+        choice=$(echo "$caps_menu" | fzf \
+            --prompt="Capability > " \
+            --header="$header_escaped" \
+            --no-preview \
+            --height=18 \
+            --ansi \
+        ) || break
+
+        if [[ "$choice" == "↩️  Back" || "$choice" == *"Back"* ]]; then
+            break
+        fi
+
+        # Extract capability key from selection
+        local sel_cap=""
+        for cap in "${!CAP_LABEL[@]}"; do
+            if [[ "$choice" == "${CAP_LABEL[$cap]}"* ]]; then
+                sel_cap="$cap"
+                break
+            fi
+        done
+        [[ -z "$sel_cap" ]] && continue
+
+        edit_single_capability "$id" "$sel_cap" "$type_"
+    done
+}
+
+# ------------------------------------------------------------------
+# Edit single capability's model/baseUrl/apiKey
+# ------------------------------------------------------------------
+edit_single_capability() {
+    local id="$1" cap="$2" type_="$3"
+    local cap_key="targets.$cap"
+    local cur_model cur_base cur_key
+    cur_model=$(json_get "$cap_key.model" "$id")
+    cur_base=$(json_get "$cap_key.baseUrl" "$id")
+    cur_key=$(json_get "$cap_key.apiKey" "$id")
+
+    while true; do
+        local sub_menu=""
+        local model_label="${cur_model:-$(gray '(inherit from chat)')}"
+        [[ -n "$cur_model" && "$cur_model" != "null" ]] && model_label="$(green "$cur_model")" || model_label="$(gray '(inherit from chat)')"
+
+        local base_label="${cur_base:-$(gray '(inherit from chat)')}"
+        [[ -n "$cur_base" && "$cur_base" != "null" ]] && base_label="$(green "$cur_base")" || base_label="$(gray '(inherit from chat)')"
+
+        local key_label
+        if [[ -n "$cur_key" && "$cur_key" != "null" ]]; then
+            key_label="$(green "${cur_key:0:12}…")"
+        else
+            key_label="$(gray '(inherit from chat)')"
+        fi
+
+        sub_menu+="📦 Model: $model_label"$'\n'
+        sub_menu+="🔗 Base URL: $base_label"$'\n'
+        sub_menu+="🔑 API Key: $key_label"$'\n'
+
+        if [[ "$cap" != "chat" ]]; then
+            sub_menu+="$dim─────────────"$'\n'
+            sub_menu+="🗑️  Remove custom config (inherit from chat)"$'\n'
+        fi
+        sub_menu+="$dim─────────────"$'\n'
+        sub_menu+="↩️  Back"
+
+        local choice
+        choice=$(echo "$sub_menu" | fzf \
+            --prompt="${CAP_LABEL[$cap]} > " \
+            --header="Editing ${CAP_LABEL[$cap]} — Provider #$id" \
+            --no-preview \
+            --height=12 \
+            --ansi \
+        ) || break
+
+        if [[ "$choice" == "↩️  Back" || "$choice" == *"Back"* ]]; then
+            break
+        elif [[ "$choice" == "📦 Model:"* ]]; then
+            local new_model
+            input "Model" "$cur_model" new_model
+            if [[ -z "$new_model" && "$cap" != "chat" ]]; then
+                # Remove the capability from configJson
+                remove_capability_from_config "$id" "$cap"
+                status "Capability '$cap' removed — will inherit from chat"
+            elif [[ -n "$new_model" ]]; then
+                upsert_cap_field "$id" "$cap" "model" "$new_model"
+                status "Model for $cap → $new_model"
+            fi
+        elif [[ "$choice" == "🔗 Base URL:"* ]]; then
+            local new_base
+            input "Base URL (empty to inherit)" "$cur_base" new_base
+            if [[ -z "$new_base" ]]; then
+                remove_cap_field "$id" "$cap" "baseUrl"
+                status "Base URL for $cap cleared — will inherit"
+            else
+                upsert_cap_field "$id" "$cap" "baseUrl" "$new_base"
+                status "Base URL for $cap → $new_base"
+            fi
+        elif [[ "$choice" == "🔑 API Key:"* ]]; then
+            local new_key
+            input "API Key (empty to inherit)" "" new_key 1
+            if [[ -z "$new_key" ]]; then
+                remove_cap_field "$id" "$cap" "apiKey"
+                status "API Key for $cap cleared — will inherit"
+            else
+                upsert_cap_field "$id" "$cap" "apiKey" "$new_key"
+                status "API Key for $cap updated"
+            fi
+        elif [[ "$choice" == "🗑️  Remove custom config"* ]]; then
+            remove_capability_from_config "$id" "$cap"
+            status "Removed custom config for $cap"
+            break
+        fi
+    done
+}
+
+# ------------------------------------------------------------------
+# ConfigJson manipulation
+# ------------------------------------------------------------------
+upsert_cap_field() {
+    local id="$1" cap="$2" field="$3" value="$4"
+    local cur_config new_config
+    cur_config=$(sql "SELECT configJson FROM ai_provider_instances WHERE id=$id")
+    # Ensure targets.$cap exists, then set the field
+    new_config=$(echo "$cur_config" | jq --arg cap "$cap" --arg f "$field" --arg v "$value" \
+        '.targets[$cap] = (.targets[$cap] // {}) | .targets[$cap][$f] = $v')
+    sql "UPDATE ai_provider_instances SET configJson='$(s_escape "$new_config")', updatedAt='$(now)' WHERE id=$id"
+}
+
+remove_cap_field() {
+    local id="$1" cap="$2" field="$3"
+    local cur_config new_config
+    cur_config=$(sql "SELECT configJson FROM ai_provider_instances WHERE id=$id")
+    new_config=$(echo "$cur_config" | jq --arg cap "$cap" --arg f "$field" \
+        'if .targets[$cap] then del(.targets[$cap][$f]) else . end')
+    # Remove the capability entirely if it's now empty
+    new_config=$(echo "$new_config" | jq --arg cap "$cap" \
+        'if .targets[$cap] and (.targets[$cap] | length) == 0 then del(.targets[$cap]) else . end')
+    sql "UPDATE ai_provider_instances SET configJson='$(s_escape "$new_config")', updatedAt='$(now)' WHERE id=$id"
+}
+
+remove_capability_from_config() {
+    local id="$1" cap="$2"
+    [[ "$cap" == "chat" ]] && { error_msg "Cannot remove chat capability"; return; }
+    local cur_config new_config
+    cur_config=$(sql "SELECT configJson FROM ai_provider_instances WHERE id=$id")
+    new_config=$(echo "$cur_config" | jq --arg cap "$cap" 'del(.targets[$cap])')
+    sql "UPDATE ai_provider_instances SET configJson='$(s_escape "$new_config")', updatedAt='$(now)' WHERE id=$id"
+}
+
+# ------------------------------------------------------------------
+# Manage tiers
+# ------------------------------------------------------------------
+edit_tiers() {
+    local id="$1"
+    local tier_list=""
+    for t in "${TIERS[@]}"; do
+        local mark=" "
+        if sql "SELECT 1 FROM ai_provider_instance_tiers WHERE providerInstanceId=$id AND tier='$t'" 2>/dev/null | grep -q 1; then
+            mark="✓"
+        else
+            mark="✗"
+        fi
+        tier_list+="  [$mark]  $t"$'\n'
+    done
+
+    # Show current and toggle
+    while true; do
+        local selected
+        # Re-read current tiers
+        tier_list=""
+        for t in "${TIERS[@]}"; do
+            local mark
+            if sql "SELECT 1 FROM ai_provider_instance_tiers WHERE providerInstanceId=$id AND tier='$t'" 2>/dev/null | grep -q 1; then
+                mark="✅"
+            else
+                mark="⬜"
+            fi
+            tier_list+="$mark $t"$'\n'
+        done
+        tier_list+="↩️  Done"
+
+        local choice
+        choice=$(echo "$tier_list" | fzf \
+            --prompt="Tier > " \
+            --header="Tiers for provider #$id — select to toggle, Done to finish" \
+            --no-preview \
+            --height=8 \
+            --ansi \
+        ) || break
+
+        if [[ "$choice" == "↩️  Done" || "$choice" == *"Done"* ]]; then
+            break
+        fi
+
+        # Toggle the selected tier
+        local tier="${choice#* }"  # remove mark prefix
+        tier="${tier%% *}"
+        if sql "SELECT 1 FROM ai_provider_instance_tiers WHERE providerInstanceId=$id AND tier='$tier'" 2>/dev/null | grep -q 1; then
+            sql "DELETE FROM ai_provider_instance_tiers WHERE providerInstanceId=$id AND tier='$tier'"
+            status "Removed tier: $tier"
+        else
+            sql "INSERT OR IGNORE INTO ai_provider_instance_tiers (providerInstanceId, tier) VALUES ($id, '$tier')"
+            status "Added tier: $tier"
+        fi
+    done
+}
+
+# ------------------------------------------------------------------
+# =====================  CREATE PROVIDER  ==========================
+# ------------------------------------------------------------------
+create_provider() {
+    clear
+    echo ""
+    echo "  $(bold '═══ Create New AI Provider ═══')"
+    echo ""
+
+    # Step 1: Type
+    echo "  $(bold '1) Select provider type:')"
+    echo ""
+    local type_list=""
+    for t in "${PROVIDER_TYPES[@]}"; do
+        type_list+="$t"$'\n'
+    done
     local provider_type
-    provider_type=$(whiptail --title "Create Provider — Step 1/4" \
-        --radiolist "Select provider type:" 14 50 5 "${type_options[@]}" \
-        2>&1 >/dev/tty) || { safe_msgbox "Cancelled" "Provider creation cancelled."; return; }
+    provider_type=$(echo "$type_list" | fzf \
+        --prompt="Type > " \
+        --no-preview \
+        --height=6 \
+    ) || { echo "  Cancelled."; sleep 1; return; }
+    echo "  → $provider_type"
 
     # Step 2: Display name
+    echo ""
     local display_name
-    display_name=$(whiptail --title "Create Provider — Step 2/4" \
-        --inputbox "Enter display name:" 8 60 "$provider_type" \
-        2>&1 >/dev/tty) || { safe_msgbox "Cancelled" "Provider creation cancelled."; return; }
+    input "Display name" "$provider_type" display_name
     display_name="${display_name:-$provider_type}"
 
     # Step 3: Chat model
+    echo ""
     local model
-    model=$(whiptail --title "Create Provider — Step 3/4" \
-        --inputbox "Enter chat model:" 8 60 "" \
-        2>&1 >/dev/tty) || { safe_msgbox "Cancelled" "Provider creation cancelled."; return; }
+    input "Chat model" "" model
+    [[ -z "$model" ]] && { error_msg "Model is required"; return; }
 
-    # Step 4: Base URL / API Key (optional)
+    # Step 4: Base URL (optional)
+    echo ""
     local base_url
-    base_url=$(whiptail --title "Create Provider — Step 4/4 (optional)" \
-        --inputbox "Enter base URL (or leave empty):" 8 60 "" \
-        2>&1 >/dev/tty) || true
+    input "Base URL (optional)" "" base_url
 
+    # Step 5: API Key (optional)
+    echo ""
     local api_key
-    api_key=$(whiptail --title "Create Provider — API Key (optional)" \
-        --passwordbox "Enter API key (or leave empty):" 8 60 \
-        2>&1 >/dev/tty) || true
+    input "API Key (optional)" "" api_key 1
 
     # Build configJson
     local config_json
@@ -192,298 +587,130 @@ action_create() {
          if $baseUrl != "" then .targets.chat.baseUrl = $baseUrl else . end |
          if $apiKey != "" then .targets.chat.apiKey = $apiKey else . end')
 
-    # Determine sortOrder: max + 1
+    # Sort order: max + 1
     local max_sort
     max_sort=$(sql "SELECT COALESCE(MAX(sortOrder), 0) FROM ai_provider_instances")
     local new_sort=$((max_sort + 1))
+    local ts=$(now)
 
-    local ts
-    ts=$(now)
-
-    # Insert
     local new_id
     new_id=$(sql "
-        INSERT INTO ai_provider_instances 
+        INSERT INTO ai_provider_instances
             (providerType, displayName, enabled, sortOrder, isDefault, configJson, createdAt, updatedAt)
-        VALUES ('$provider_type', '$(sql_escape "$display_name")', 1, $new_sort, 0, '$(sql_escape "$config_json")', '$ts', '$ts');
+        VALUES ('$provider_type', '$(s_escape "$display_name")', 1, $new_sort, 0, '$(s_escape "$config_json")', '$ts', '$ts');
         SELECT last_insert_rowid();
     ")
 
-    # Tiers: show multi-select
-    local tier_options=()
+    # Tiers: multi-select with fzf
+    echo ""
+    echo "  $(bold '6) Select tiers (tab=select, enter=confirm):')"
+    echo ""
+    local tier_select=""
     for t in "${TIERS[@]}"; do
-        tier_options+=("$t" "" "ON")  # default all ON
+        tier_select+="$t"$'\n'
     done
-    local selected_tiers
-    selected_tiers=$(whiptail --title "Create Provider — Tiers" \
-        --checklist "Select user tiers that can access this provider:" 14 50 4 "${tier_options[@]}" \
-        2>&1 >/dev/tty) || true
+    local selected
+    selected=$(echo "$tier_select" | fzf --multi --prompt="Tiers > " --no-preview --height=6) || true
 
-    if [[ -n "$selected_tiers" ]]; then
-        for tier in $selected_tiers; do
-            # whiptail returns quoted strings, strip quotes
-            tier="${tier//\"/}"
+    if [[ -n "$selected" ]]; then
+        while IFS= read -r tier; do
+            [[ -z "$tier" ]] && continue
             sql "INSERT OR IGNORE INTO ai_provider_instance_tiers (providerInstanceId, tier) VALUES ($new_id, '$tier')"
-        done
+        done <<< "$selected"
     fi
 
-    safe_msgbox "Created" "Provider #$new_id ($display_name) created successfully."
-    echo "CREATED: id=$new_id type=$provider_type name=$display_name model=$model"
+    status "Created provider #$new_id — $(green "$display_name") ($provider_type)"
 }
 
 # ------------------------------------------------------------------
-# SQL escape helper
+# =====================  DELETE PROVIDER  ==========================
 # ------------------------------------------------------------------
-sql_escape() { local s="${1//\'/\'\'}"; echo "$s"; }
-
-# ------------------------------------------------------------------
-# Edit provider
-# ------------------------------------------------------------------
-action_edit() {
-    local rows=()
-    while IFS='|' read -r info; do
-        [[ -z "$info" ]] && continue
-        local id="${info%%|*}"; local rest="${info#*|}"
-        local type="${rest%%|*}"; rest="${rest#*|}"
-        local enabled="${rest%%|*}"; rest="${rest#*|}"
-        local name="${rest%%|*}"
-        rows+=("$id" "$enabled $type — $name")
-    done < <(list_providers)
-
-    if [[ ${#rows[@]} -eq 0 ]]; then
-        safe_msgbox "Edit" "No providers to edit."
-        return
-    fi
-
-    local selected
-    selected=$(whiptail --title "Edit Provider — Select" \
-        --menu "Select provider to edit:" 20 80 10 "${rows[@]}" \
-        2>&1 >/dev/tty) || return
-
-    # Edit sub-menu for the selected provider
-    while true; do
-        local detail_summary
-        detail_summary=$(get_provider_detail "$selected")
-        
-        local choice
-        choice=$(whiptail --title "Edit Provider #$selected" \
-            --menu "$detail_summary\n\nChoose field to edit:" \
-            24 75 11 \
-            "displayName" "Display name" \
-            "enabled" "Toggle enabled/disabled" \
-            "sortOrder" "Sort order" \
-            "isDefault" "Toggle default flag" \
-            "legacyKey" "Legacy key" \
-            "model" "Chat model (configJson)" \
-            "baseUrl" "Chat base URL (configJson)" \
-            "apiKey" "Chat API key (configJson)" \
-            "tiers" "Manage access tiers" \
-            "BACK" "Return to main menu" \
-            2>&1 >/dev/tty) || return
-
-        case "$choice" in
-            displayName)
-                local cur_val new_val
-                cur_val=$(get_field "$selected" "displayName")
-                new_val=$(whiptail --title "Edit Display Name" \
-                    --inputbox "Display name:" 8 60 "$cur_val" \
-                    2>&1 >/dev/tty) || continue
-                new_val="${new_val:-$cur_val}"
-                sql "UPDATE ai_provider_instances SET displayName='$(sql_escape "$new_val")', updatedAt='$(now)' WHERE id=$selected"
-                safe_msgbox "Updated" "Display name set to: $new_val"
-                ;;
-            enabled)
-                local cur_enabled new_enabled new_enabled_int
-                cur_enabled=$(get_field "$selected" "enabled")
-                if [[ "$cur_enabled" == "1" ]]; then
-                    whiptail --title "Disable Provider" --yesno "Disable this provider?" 8 60 2>/dev/null && new_enabled_int=0 || continue
-                    new_enabled="Disabled"
-                else
-                    whiptail --title "Enable Provider" --yesno "Enable this provider?" 8 60 2>/dev/null && new_enabled_int=1 || continue
-                    new_enabled="Enabled"
-                fi
-                sql "UPDATE ai_provider_instances SET enabled=$new_enabled_int, updatedAt='$(now)' WHERE id=$selected"
-                safe_msgbox "Updated" "Provider enabled: $new_enabled"
-                ;;
-            sortOrder)
-                local cur_sort new_sort
-                cur_sort=$(get_field "$selected" "sortOrder")
-                new_sort=$(whiptail --title "Edit Sort Order" \
-                    --inputbox "Sort order (number):" 8 60 "$cur_sort" \
-                    2>&1 >/dev/tty) || continue
-                new_sort="${new_sort:-$cur_sort}"
-                if [[ ! "$new_sort" =~ ^[0-9]+$ ]]; then
-                    safe_msgbox "Error" "Sort order must be a number."
-                    continue
-                fi
-                sql "UPDATE ai_provider_instances SET sortOrder=$new_sort, updatedAt='$(now)' WHERE id=$selected"
-                safe_msgbox "Updated" "Sort order set to: $new_sort"
-                ;;
-            isDefault)
-                if whiptail --title "Set as Default" --yesno "Set this provider as default?\n(Other defaults will be cleared.)" 10 60 2>/dev/null; then
-                    sql "UPDATE ai_provider_instances SET isDefault=0; UPDATE ai_provider_instances SET isDefault=1, updatedAt='$(now)' WHERE id=$selected"
-                    safe_msgbox "Updated" "Provider set as default."
-                fi
-                ;;
-            legacyKey)
-                local cur_legacy new_legacy
-                cur_legacy=$(get_field "$selected" "legacyKey" 2>/dev/null || echo "")
-                new_legacy=$(whiptail --title "Edit Legacy Key" \
-                    --inputbox "Legacy key (or empty to clear):" 8 60 "$cur_legacy" \
-                    2>&1 >/dev/tty) || continue
-                if [[ -z "$new_legacy" ]]; then
-                    sql "UPDATE ai_provider_instances SET legacyKey=NULL, updatedAt='$(now)' WHERE id=$selected"
-                else
-                    sql "UPDATE ai_provider_instances SET legacyKey='$(sql_escape "$new_legacy")', updatedAt='$(now)' WHERE id=$selected"
-                fi
-                safe_msgbox "Updated" "Legacy key updated."
-                ;;
-            model)
-                local cur_model new_model
-                cur_model=$(get_chat_config "$selected" "model" 2>/dev/null || echo "")
-                new_model=$(whiptail --title "Edit Chat Model" \
-                    --inputbox "Chat model:" 8 60 "$cur_model" \
-                    2>&1 >/dev/tty) || continue
-                edit_configJson "$selected" "model" "$new_model"
-                ;;
-            baseUrl)
-                local cur_base new_base
-                cur_base=$(get_chat_config "$selected" "baseUrl" 2>/dev/null || echo "")
-                new_base=$(whiptail --title "Edit Chat Base URL" \
-                    --inputbox "Base URL (or empty to clear):" 8 60 "$cur_base" \
-                    2>&1 >/dev/tty) || continue
-                edit_configJson "$selected" "baseUrl" "$new_base"
-                ;;
-            apiKey)
-                local cur_key_redacted
-                cur_key_redacted=$(get_chat_config "$selected" "apiKey" 2>/dev/null || echo "")
-                [[ -n "$cur_key_redacted" ]] && cur_key_redacted="(current: ${cur_key_redacted:0:8}...)"
-                local new_key
-                new_key=$(whiptail --title "Edit Chat API Key" \
-                    --passwordbox "API key $cur_key_redacted\n(leave empty to clear):" 10 60 \
-                    2>&1 >/dev/tty) || continue
-                edit_configJson "$selected" "apiKey" "$new_key"
-                ;;
-            tiers)
-                action_edit_tiers "$selected"
-                ;;
-            BACK) break ;;
-        esac
-    done
-}
-
-# ------------------------------------------------------------------
-# Edit configJson for a specific chat field
-# ------------------------------------------------------------------
-edit_configJson() {
-    local id="$1" field="$2" value="$3"
-    local current_config new_config
-    current_config=$(sql "SELECT configJson FROM ai_provider_instances WHERE id = $id")
-    
-    if [[ -z "$value" ]]; then
-        # Remove the field
-        new_config=$(echo "$current_config" | jq --arg f "$field" 'del(.targets.chat[$f])')
-    else
-        new_config=$(echo "$current_config" | jq --arg f "$field" --arg v "$value" '.targets.chat[$f] = $v')
-    fi
-    
-    sql "UPDATE ai_provider_instances SET configJson='$(sql_escape "$new_config")', updatedAt='$(now)' WHERE id = $id"
-    safe_msgbox "Updated" "configJson.$field updated."
-}
-
-# ------------------------------------------------------------------
-# Edit tiers
-# ------------------------------------------------------------------
-action_edit_tiers() {
+delete_provider() {
     local id="$1"
-    local tier_options=()
-    for t in "${TIERS[@]}"; do
-        local is_on="OFF"
-        if sql "SELECT 1 FROM ai_provider_instance_tiers WHERE providerInstanceId=$id AND tier='$t'" 2>/dev/null | grep -q 1; then
-            is_on="ON"
-        fi
-        tier_options+=("$t" "" "$is_on")
-    done
+    local name type_
+    name=$(sql "SELECT displayName FROM ai_provider_instances WHERE id=$id")
+    type_=$(sql "SELECT providerType FROM ai_provider_instances WHERE id=$id")
 
-    local selected_tiers
-    selected_tiers=$(whiptail --title "Edit Tiers for Provider #$id" \
-        --checklist "Select user tiers that can access this provider:" 14 50 4 "${tier_options[@]}" \
-        2>&1 >/dev/tty) || return
-
-    # Clear existing, re-insert selected
-    sql "DELETE FROM ai_provider_instance_tiers WHERE providerInstanceId=$id"
-    if [[ -n "$selected_tiers" ]]; then
-        for tier in $selected_tiers; do
-            tier="${tier//\"/}"
-            sql "INSERT OR IGNORE INTO ai_provider_instance_tiers (providerInstanceId, tier) VALUES ($id, '$tier')"
-        done
-    fi
-    safe_msgbox "Updated" "Tiers updated."
-}
-
-# ------------------------------------------------------------------
-# Delete provider
-# ------------------------------------------------------------------
-action_delete() {
-    local rows=()
-    while IFS='|' read -r info; do
-        [[ -z "$info" ]] && continue
-        local id="${info%%|*}"; local rest="${info#*|}"
-        local type="${rest%%|*}"; rest="${rest#*|}"
-        local enabled="${rest%%|*}"; rest="${rest#*|}"
-        local name="${rest%%|*}"
-        rows+=("$id" "$enabled $type — $name")
-    done < <(list_providers)
-
-    if [[ ${#rows[@]} -eq 0 ]]; then
-        safe_msgbox "Delete" "No providers to delete."
-        return
-    fi
-
-    local selected
-    selected=$(whiptail --title "Delete Provider" \
-        --menu "Select provider to DELETE:" 20 80 10 "${rows[@]}" \
-        2>&1 >/dev/tty) || return
-
-    local detail
-    detail=$(get_provider_detail "$selected")
-
-    if whiptail --title "⚠️  CONFIRM DELETE" --yesno "$detail\n\nAre you SURE you want to DELETE this provider?\nThis CANNOT be undone." 22 75 2>/dev/null; then
-        sql "DELETE FROM ai_provider_instance_tiers WHERE providerInstanceId=$selected"
-        sql "DELETE FROM ai_provider_instances WHERE id=$selected"
-        safe_msgbox "Deleted" "Provider #$selected deleted."
+    clear
+    echo ""
+    echo "  $(red '═══ DELETE PROVIDER ═══')"
+    echo ""
+    echo "  ID:   $id"
+    echo "  Type: $type_"
+    echo "  Name: $name"
+    echo ""
+    echo "  $(red 'This action CANNOT be undone.')"
+    echo ""
+    echo -n "  Type $(red 'yes') to confirm delete, anything else to cancel: "
+    read -r ans
+    if [[ "$ans" == "yes" ]]; then
+        sql "DELETE FROM ai_provider_instance_tiers WHERE providerInstanceId=$id"
+        sql "DELETE FROM ai_provider_instances WHERE id=$id"
+        status "Deleted provider #$id"
     else
-        safe_msgbox "Cancelled" "Deletion cancelled."
+        status "Deletion cancelled"
     fi
 }
 
 # ------------------------------------------------------------------
-# Main menu
+# Preview mode dispatch (called via fzf --preview)
 # ------------------------------------------------------------------
-main_menu() {
-    while true; do
-        local choice
-        choice=$(whiptail --title "AI Provider Admin TUI" \
-            --menu "Manage AI provider instances.\nDatabase: $DB" \
-            16 70 6 \
-            "view"  "📋 List all providers" \
-            "create" "➕ Create new provider" \
-            "edit"   "✏️  Edit a provider" \
-            "delete" "🗑️  Delete a provider" \
-            "exit"   "🚪 Exit" \
-            2>&1 >/dev/tty) || break
+if [[ "${1:-}" == "--preview" ]]; then
+    preview_provider_raw "${2:-}"
+    exit 0
+fi
 
-        case "$choice" in
-            view)   action_view ;;
-            create) action_create ;;
-            edit)   action_edit ;;
-            delete) action_delete ;;
-            exit)   break ;;
+# ------------------------------------------------------------------
+# =====================  MAIN  ===============================
+# ------------------------------------------------------------------
+main() {
+    clear
+    echo ""
+    echo "  $(bold 'AI Provider Admin TUI')"
+    echo "  Database: $DB"
+    echo ""
+    echo "  $(dim 'enter/→ = edit  |  ctrl-d = delete  |  ctrl-n = create  |  esc = quit')"
+    echo ""
+
+    while true; do
+        local result key choice id
+
+        result=$(list_providers_fzf | fzf \
+            --prompt="Providers > " \
+            --preview="bash '$SELF' --preview {}" \
+            --preview-window="right:52%:wrap" \
+            --expect=enter,right,ctrl-d,ctrl-n,esc \
+            --header="enter/→ = edit  |  ctrl-d = delete  |  ctrl-n = create  |  esc = quit" \
+            --header-first \
+            --ansi \
+        ) || break  # esc or ctrl-c
+
+        key=$(head -1 <<< "$result")
+        choice=$(sed -n '2p' <<< "$result")
+        id="${choice%% *}"  # first space-separated token = ID
+
+        case "$key" in
+            "ctrl-d")
+                [[ -z "$id" || ! "$id" =~ ^[0-9]+$ ]] && continue
+                delete_provider "$id"
+                ;;
+            "ctrl-n")
+                create_provider
+                ;;
+            "enter"|"right")
+                [[ -z "$id" || ! "$id" =~ ^[0-9]+$ ]] && continue
+                edit_provider "$id"
+                ;;
+            "esc")
+                break
+                ;;
         esac
     done
+
+    clear
+    echo ""
+    echo "  👋 $(green 'Done.')"
+    echo ""
 }
 
-main_menu
-
-echo ""
-echo "👋 Done."
+main
