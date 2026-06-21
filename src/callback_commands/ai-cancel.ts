@@ -11,7 +11,7 @@ import {buildCancelledGenerationText, logError} from "../util/utils.js";
 import {enqueueTelegramApiCall} from "../util/telegram-api-queue.js";
 import {formatTelegramMarkdownV2, TELEGRAM_MARKDOWN_V2_PARSE_MODE} from "../util/markdown-v2-renderer.js";
 import {buildAiRegenerateCallbackData} from "../ai/regenerate-callback.js";
-import {isAiProviderConfigured, resolveEffectiveAiProviderForUser} from "../common/user-ai-settings.js";
+import {resolveEffectiveAiProviderForUser} from "../common/user-ai-settings.js";
 import {TELEGRAM_CAPTION_LIMIT, getTelegramTextLimit} from "../common/telegram-message-limits.js";
 
 export class AiCancel extends CallbackCommand {
@@ -28,7 +28,7 @@ export class AiCancel extends CallbackCommand {
 
         const request = getAiCancelRequest(parsed.requestId);
         if (!request) {
-            await this.markMessageAsCancelled(query, parsed.provider);
+            await this.markMessageAsCancelled(query);
             return;
         }
         if (request.fromId !== query.from.id && query.from.id !== Environment.CREATOR_ID) return;
@@ -37,17 +37,13 @@ export class AiCancel extends CallbackCommand {
         if (!cancelled) return;
     }
 
-    private parseCallbackData(data: string): { requestId: string; provider?: AiProvider } | null {
-        const [, requestId, provider] = data.split(/\s+/);
+    private parseCallbackData(data: string): { requestId: string } | null {
+        const [, requestId] = data.split(/\s+/);
         if (!requestId) return null;
-
-        return {
-            requestId,
-            provider: Object.values(AiProvider).includes(provider as AiProvider) ? provider as AiProvider : undefined,
-        };
+        return { requestId };
     }
 
-    private async markMessageAsCancelled(query: CallbackQuery, providerFromCallback?: AiProvider): Promise<void> {
+    private async markMessageAsCancelled(query: CallbackQuery): Promise<void> {
         const callbackMessage = query.message;
         if (!callbackMessage || callbackMessage.date === 0) return;
         const message = callbackMessage as Message;
@@ -60,10 +56,8 @@ export class AiCancel extends CallbackCommand {
             logError(e);
             return undefined;
         });
-        const regenerateProvider = providerFromCallback && isAiProviderConfigured(providerFromCallback)
-            ? providerFromCallback
-            : await resolveEffectiveAiProviderForUser(sourceFromId ?? query.from.id);
-        const providerName = (providerFromCallback ?? regenerateProvider).toLowerCase();
+        const regenerateProvider = await resolveEffectiveAiProviderForUser(sourceFromId ?? query.from.id);
+        const providerName = regenerateProvider.toLowerCase();
         const isCaption = this.isCaptionMessage(message);
         const limit = isCaption ? TELEGRAM_CAPTION_LIMIT : getTelegramTextLimit(botUser?.is_premium ?? false);
         const baseText = stored?.text ?? message.text ?? message.caption ?? "";

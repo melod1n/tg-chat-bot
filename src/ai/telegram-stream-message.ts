@@ -94,9 +94,7 @@ export class TelegramStreamMessage {
         return {
             inline_keyboard: [[{
                 text: Environment.cancelText,
-                callback_data: this.cancelProvider
-                    ? `/cancel_ai ${this.cancelRequestId} ${this.cancelProvider}`
-                    : `/cancel_ai ${this.cancelRequestId}`,
+                callback_data: `/cancel_ai ${this.cancelRequestId}`,
             }]],
         };
     }
