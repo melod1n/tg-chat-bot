@@ -1,19 +1,26 @@
-import {AiProvider} from "../model/ai-provider";
-import type {AiDownloadedFile} from "./telegram-attachments";
-import type {TelegramStreamMessage} from "./telegram-stream-message";
-import {deleteMistralLibrary, prepareMistralDocuments} from "./unified-ai-runner.shared";
-import type {RuntimeConfigSnapshot, MistralDocumentReference} from "./unified-ai-runner.shared";
-import type {MistralChatMessage} from "./mistral-chat-message";
-import type {OllamaChatMessage} from "./ollama-chat-message";
-import {prepareOllamaDocumentRag} from "./ollama-rag";
-import type {OllamaRagArtifactDetails} from "./ollama-rag";
-import type {OpenAIChatMessage} from "./openai-chat-message";
-import {createOpenAiClient, createOllamaClient} from "./ai-runtime-target";
-import {prepareOpenAiDocumentRag} from "./unified-ai-runner.openai";
+import {AiProvider} from "../model/ai-provider.js";
+import type {AiDownloadedFile} from "./telegram-attachments.js";
+import type {TelegramStreamMessage} from "./telegram-stream-message.js";
+import {deleteMistralLibrary, prepareMistralDocuments} from "./unified-ai-runner.shared.js";
+import type {RuntimeConfigSnapshot, MistralDocumentReference} from "./unified-ai-runner.shared.js";
+import type {MistralChatMessage} from "./mistral-chat-message.js";
+import type {OllamaChatMessage} from "./ollama-chat-message.js";
+import {prepareOllamaDocumentRag} from "./ollama-rag.js";
+import type {OllamaRagArtifactDetails} from "./ollama-rag.js";
+import type {OpenAIChatMessage} from "./openai-chat-message.js";
+import {createOpenAiClient, createOllamaClient} from "./ai-runtime-target.js";
+import {prepareOpenAiDocumentRag} from "./unified-ai-runner.openai.js";
+import {prepareOpenAiCompatibleDocumentRag} from "./unified-ai-runner.openai-compatible.js";
 
 export type PreparedDocumentRag =
     | {
         provider: AiProvider.OPENAI;
+        vectorStoreIds: string[];
+        uploadedFileIds: string[];
+        cleanup: () => Promise<void>;
+    }
+    | {
+        provider: AiProvider.OPENAI_COMPATIBLE;
         vectorStoreIds: string[];
         uploadedFileIds: string[];
         cleanup: () => Promise<void>;
@@ -44,11 +51,25 @@ export async function prepareDocumentRag(
     if (!documents.length) return undefined;
 
     switch (provider) {
-        case AiProvider.OPENAI: {
+        case AiProvider.OPENAI:
+        {
             const openAi = createOpenAiClient(config.openAiChatTarget);
             const prepared = await prepareOpenAiDocumentRag(openAi, documents);
             if (!prepared) {
                 throw new Error("OpenAI document RAG preparation returned no context.");
+            }
+            return {
+                provider,
+                vectorStoreIds: prepared.vectorStoreIds,
+                uploadedFileIds: prepared.uploadedFileIds,
+                cleanup: prepared.cleanup,
+            };
+        }
+        case AiProvider.OPENAI_COMPATIBLE: {
+            const openAi = createOpenAiClient(config.openAiCompatibleChatTarget);
+            const prepared = await prepareOpenAiCompatibleDocumentRag(openAi, documents);
+            if (!prepared) {
+                throw new Error("OpenAI compatible document RAG preparation returned no context.");
             }
             return {
                 provider,

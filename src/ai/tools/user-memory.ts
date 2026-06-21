@@ -300,7 +300,8 @@ async function compressWithTarget(params: {
     logger.info("compress.start", {provider: target.provider, model: target.model, scope, chars: currentText.length});
 
     switch (target.provider) {
-        case AiProvider.OPENAI: {
+        case AiProvider.OPENAI:
+        case AiProvider.OPENAI_COMPATIBLE: {
             const client = createOpenAiClient(target);
             const response = await client.chat.completions.create({
                 model: target.model,

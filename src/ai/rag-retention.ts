@@ -46,6 +46,41 @@ async function cleanupOpenAiRag(vectorStoreIds: string[], uploadedFileIds: strin
     }
 }
 
+async function cleanupOpenAiCompatibleRag(vectorStoreIds: string[], uploadedFileIds: string[]): Promise<void> {
+    const target = resolveAiRuntimeTarget(AiProvider.OPENAI_COMPATIBLE, "documents");
+    const client = createOpenAiClient(target);
+
+    for (const vectorStoreId of unique(vectorStoreIds)) {
+        const startedAt = Date.now();
+        logger.info("openai_compatible.vector_store.cleanup.start", {vectorStoreId});
+        try {
+            await client.vectorStores.delete(vectorStoreId);
+            logger.success("openai_compatible.vector_store.cleanup.done", {vectorStoreId, duration: `${Date.now() - startedAt}ms`});
+        } catch (error) {
+            logger.warn("openai_compatible.vector_store.cleanup.failed", {
+                vectorStoreId,
+                duration: `${Date.now() - startedAt}ms`,
+                error: error instanceof Error ? error : String(error),
+            });
+        }
+    }
+
+    for (const fileId of unique(uploadedFileIds)) {
+        const startedAt = Date.now();
+        logger.info("openai_compatible.file.cleanup.start", {fileId});
+        try {
+            await client.files.delete(fileId);
+            logger.success("openai_compatible.file.cleanup.done", {fileId, duration: `${Date.now() - startedAt}ms`});
+        } catch (error) {
+            logger.warn("openai_compatible.file.cleanup.failed", {
+                fileId,
+                duration: `${Date.now() - startedAt}ms`,
+                error: error instanceof Error ? error : String(error),
+            });
+        }
+    }
+}
+
 async function cleanupMistralRag(libraryId: string): Promise<void> {
     const target = resolveAiRuntimeTarget(AiProvider.MISTRAL, "documents");
     const startedAt = Date.now();
@@ -87,6 +122,10 @@ export async function cleanupStaleRagProviderState(retentionDays = 14): Promise<
             case "OPENAI":
                 openaiTargets += 1;
                 await cleanupOpenAiRag(target.vectorStoreIds ?? [], target.uploadedFileIds ?? []);
+                break;
+            case "OPENAI_COMPATIBLE":
+                openaiTargets += 1;
+                await cleanupOpenAiCompatibleRag(target.vectorStoreIds ?? [], target.uploadedFileIds ?? []);
                 break;
             case "MISTRAL":
                 mistralTargets += 1;

@@ -1,7 +1,7 @@
-import type {AiTool} from "../tool-types";
+import type {AiTool} from "../tool-types.js";
 import {runCommand} from "../../util/utils.js";
 import {asNonEmptyString} from "./utils.js";
-import type {AiJsonObject} from "../tool-types";
+import type {AiJsonObject} from "../tool-types.js";
 
 export const shellExecuteTool = {
     type: "function",

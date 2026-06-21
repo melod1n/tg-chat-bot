@@ -1,4 +1,4 @@
-import type {RagArtifactPayload} from "./rag-artifact-payload";
+import type {RagArtifactPayload} from "./rag-artifact-payload.js";
 
 export type ArtifactLike = {
     id: string;
@@ -46,6 +46,7 @@ export function buildStaleRagCleanupPlan(
 
         switch (payload.providerState.provider) {
             case "OPENAI":
+            case "OPENAI_COMPATIBLE":
                 if (payload.providerState.vectorStoreIds.length || payload.providerState.uploadedFileIds.length) {
                     targets.push({
                         artifactId: artifact.id,

@@ -1,7 +1,7 @@
 import type {Ollama} from "ollama";
 import {toolsLogger} from "./tool-logger.js";
-import type {AiJsonObject, AiJsonValue} from "../tool-types";
-import type {BoundaryValue} from "../../common/boundary-types";
+import type {AiJsonObject, AiJsonValue} from "../tool-types.js";
+import type {BoundaryValue} from "../../common/boundary-types.js";
 
 const logger = toolsLogger.child("utils");
 

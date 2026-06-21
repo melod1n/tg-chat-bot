@@ -1,4 +1,4 @@
-import type {AiProvider} from "../model/ai-provider";
+import type {AiProvider} from "../model/ai-provider.js";
 
 export type RagArtifactSource = {
     fileId: string;
@@ -18,6 +18,11 @@ export type RagArtifactPayload = {
     providerState:
         | {
             provider: AiProvider.OPENAI;
+            vectorStoreIds: string[];
+            uploadedFileIds: string[];
+        }
+        | {
+            provider: AiProvider.OPENAI_COMPATIBLE;
             vectorStoreIds: string[];
             uploadedFileIds: string[];
         }

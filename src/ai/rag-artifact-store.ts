@@ -1,17 +1,18 @@
-import type {StoredAttachment} from "../model/stored-attachment";
-import {AiProvider} from "../model/ai-provider";
-import type {AiDownloadedFile} from "./telegram-attachments";
-import type {PreparedDocumentRag} from "./document-rag-pipeline";
-import type {OllamaRagArtifactDetails} from "./ollama-rag";
-import {persistInternalJsonArtifactAttachment} from "./internal-artifact-store";
-import {buildRagArtifactPayload} from "./rag-artifact-payload";
-import type {RagArtifactPayload} from "./rag-artifact-payload";
+import type {StoredAttachment} from "../model/stored-attachment.js";
+import {AiProvider} from "../model/ai-provider.js";
+import type {AiDownloadedFile} from "./telegram-attachments.js";
+import type {PreparedDocumentRag} from "./document-rag-pipeline.js";
+import type {OllamaRagArtifactDetails} from "./ollama-rag.js";
+import {persistInternalJsonArtifactAttachment} from "./internal-artifact-store.js";
+import {buildRagArtifactPayload} from "./rag-artifact-payload.js";
+import type {RagArtifactPayload} from "./rag-artifact-payload.js";
 
 function providerState(prepared: PreparedDocumentRag, details?: NonNullable<Parameters<typeof persistRagArtifactAttachment>[0]["details"]>): RagArtifactPayload["providerState"] {
     switch (prepared.provider) {
         case AiProvider.OPENAI:
+        case AiProvider.OPENAI_COMPATIBLE:
             return {
-                provider: AiProvider.OPENAI,
+                provider: prepared.provider,
                 vectorStoreIds: prepared.vectorStoreIds,
                 uploadedFileIds: prepared.uploadedFileIds,
             };
