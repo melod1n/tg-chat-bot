@@ -1,12 +1,12 @@
 // Facade extracted from unified-ai-runner.ts.
-import {AiProvider} from "../model/ai-provider";
-import {Environment} from "../common/environment";
-import {ifTrue, logError, replyToMessage} from "../util/utils";
-import {createAiCancelRequest, finishAiRequest, setAiCancelMessageId} from "./cancel-registry";
-import {TelegramStreamMessage} from "./telegram-stream-message";
-import type {AiDownloadedFile} from "./telegram-attachments";
-import {attachmentsToDownloadedFiles, cleanupDownloads} from "./telegram-attachments";
-import {aiProviderRequestQueue} from "./provider-request-queue";
+import {AiProvider} from "../model/ai-provider.js";
+import {Environment} from "../common/environment.js";
+import {ifTrue, logError, replyToMessage} from "../util/utils.js";
+import {createAiCancelRequest, finishAiRequest, setAiCancelMessageId} from "./cancel-registry.js";
+import {TelegramStreamMessage} from "./telegram-stream-message.js";
+import type {AiDownloadedFile} from "./telegram-attachments.js";
+import {attachmentsToDownloadedFiles, cleanupDownloads} from "./telegram-attachments.js";
+import {aiProviderRequestQueue} from "./provider-request-queue.js";
 import {
     AI_VOICE_MODE_TRANSCRIPT,
     resolveAiContextSizeForUser,
@@ -16,23 +16,23 @@ import {
     resolveAiVoiceModeForUser,
     resolveAiVoiceReplyModeForUser,
     shouldReplyByVoice
-} from "../common/user-ai-settings";
-import {buildAiRegenerateCallbackData} from "./regenerate-callback";
-import {aiLog, aiLogDuration, aiLogMessageIdentity, aiLogProviderTarget} from "../logging/ai-logger";
+} from "../common/user-ai-settings.js";
+import {buildAiRegenerateCallbackData} from "./regenerate-callback.js";
+import {aiLog, aiLogDuration, aiLogMessageIdentity, aiLogProviderTarget} from "../logging/ai-logger.js";
 
-import {AI_REQUEST_TIMEOUT_MS, collectCachedMessageAttachments, collectRequestedAttachmentKinds, hasAudioAttachmentKind, isAbortError, providerName, rejectUnsupportedAttachments, resolveAiRequestQueueTarget, snapshotModel, snapshotRuntimeConfig} from "./unified-ai-runner.shared";
-import type {RuntimeConfigSnapshot, UnifiedRunOptions} from "./unified-ai-runner.shared";
-import {prepareUnifiedAiRequestPipeline} from "./unified-ai-request-pipeline";
-import {persistErrorArtifactAttachment} from "./final-response-artifact-store";
-import {runUnifiedAiResponsePipeline} from "./unified-ai-response-pipeline";
-import {AiRequestStore} from "../common/ai-request-store";
-import type {StoredAiRequestStatus} from "../model/stored-ai-request";
+import {AI_REQUEST_TIMEOUT_MS, collectCachedMessageAttachments, collectRequestedAttachmentKinds, hasAudioAttachmentKind, isAbortError, providerName, rejectUnsupportedAttachments, resolveAiRequestQueueTarget, snapshotModel, snapshotRuntimeConfig} from "./unified-ai-runner.shared.js";
+import type {RuntimeConfigSnapshot, UnifiedRunOptions} from "./unified-ai-runner.shared.js";
+import {prepareUnifiedAiRequestPipeline} from "./unified-ai-request-pipeline.js";
+import {persistErrorArtifactAttachment} from "./final-response-artifact-store.js";
+import {runUnifiedAiResponsePipeline} from "./unified-ai-response-pipeline.js";
+import {AiRequestStore} from "../common/ai-request-store.js";
+import type {StoredAiRequestStatus} from "../model/stored-ai-request.js";
 import {recordAiRequestFinish, recordAiRequestStart} from "../common/ai-observability.js";
-import {botUser} from "../index";
-import {resolveAiRuntimeTarget} from "./ai-runtime-target";
+import {botUser} from "../index.js";
+import {resolveAiRuntimeTarget} from "./ai-runtime-target.js";
 
-export type {ToolCallData} from "./unified-ai-runner.shared";
-export {snapshotModel, providerTargets, ollamaModelNames} from "./unified-ai-runner.shared";
+export type {ToolCallData} from "./unified-ai-runner.shared.js";
+export {snapshotModel, providerTargets, ollamaModelNames} from "./unified-ai-runner.shared.js";
 
 async function executeUnifiedAiRequest(
     options: UnifiedRunOptions,
@@ -130,6 +130,11 @@ export async function runUnifiedAi(options: UnifiedRunOptions): Promise<void> {
                     config.openAiChatTarget = resolveAiRuntimeTarget(AiProvider.OPENAI, "chat", undefined, runtimeConfig);
                     config.openAiImageTarget = resolveAiRuntimeTarget(AiProvider.OPENAI, "outputImages", undefined, runtimeConfig);
                     config.openAiToolRankerTarget = resolveAiRuntimeTarget(AiProvider.OPENAI, "toolRank", undefined, runtimeConfig);
+                    break;
+                case AiProvider.OPENAI_COMPATIBLE:
+                    config.openAiCompatibleChatTarget = resolveAiRuntimeTarget(AiProvider.OPENAI_COMPATIBLE, "chat", undefined, runtimeConfig);
+                    config.openAiCompatibleImageTarget = resolveAiRuntimeTarget(AiProvider.OPENAI_COMPATIBLE, "outputImages", undefined, runtimeConfig);
+                    config.openAiCompatibleToolRankerTarget = resolveAiRuntimeTarget(AiProvider.OPENAI_COMPATIBLE, "toolRank", undefined, runtimeConfig);
                     break;
             }
         }
@@ -281,6 +286,7 @@ export async function runUnifiedAi(options: UnifiedRunOptions): Promise<void> {
                 try {
                     await executeUnifiedAiRequest(options, config, downloads, controller, streamMessage);
                     aiRequestStatus = "succeeded";
+                    responseMessageId = streamMessage.responseMessageId() ?? responseMessageId;
                     aiLog("success", "run.queue.task.done", {
                         requestId,
                         cancelId: cancel.id,
@@ -297,7 +303,12 @@ export async function runUnifiedAi(options: UnifiedRunOptions): Promise<void> {
         if (controller.signal.aborted || isAbortError(e instanceof Error ? e : String(e))) {
             aiRequestStatus = "aborted";
             aiRequestError = e instanceof Error ? e.message : String(e);
-            aiLog("warn", "run.aborted", {requestId, cancelId: cancel.id, duration: aiLogDuration(startedAt), error: e instanceof Error ? e : String(e)});
+            aiLog("warn", "run.aborted", {
+                requestId,
+                cancelId: cancel.id,
+                duration: aiLogDuration(startedAt),
+                error: e instanceof Error ? e : String(e),
+            });
             streamMessage.replaceText(streamMessage.getText());
             await streamMessage.finish();
         } else {
@@ -322,6 +333,7 @@ export async function runUnifiedAi(options: UnifiedRunOptions): Promise<void> {
         }
     } finally {
         clearTimeout(timeout);
+        responseMessageId = streamMessage.responseMessageId() ?? responseMessageId;
         await AiRequestStore.put({
             requestId,
             chatId: options.msg.chat.id,

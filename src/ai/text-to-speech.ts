@@ -3,24 +3,24 @@ import path from "node:path";
 import {randomUUID} from "node:crypto";
 import {FileOptions} from "typescript-telegram-bot-api";
 import type {Message} from "typescript-telegram-bot-api";
-import {AiProvider} from "../model/ai-provider";
-import {Environment} from "../common/environment";
-import {bot} from "../index";
+import {AiProvider} from "../model/ai-provider.js";
+import {Environment} from "../common/environment.js";
+import {bot} from "../index.js";
 import {
     normalizeAiProviderChoice,
     resolveEffectiveAiProviderForUser,
     ensureValidUserAiSettings,
     resolveAiProviderInstanceRuntimeConfigForProvider,
-} from "../common/user-ai-settings";
-import {providerDisplayName} from "./provider-aliases";
-import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
-import {MessageStore} from "../common/message-store";
-import type {StoredAttachment} from "../model/stored-attachment";
-import type {StoredMessage} from "../model/stored-message";
-import {logError} from "../util/utils";
+} from "../common/user-ai-settings.js";
+import {providerDisplayName} from "./provider-aliases.js";
+import {enqueueTelegramApiCall} from "../util/telegram-api-queue.js";
+import {MessageStore} from "../common/message-store.js";
+import type {StoredAttachment} from "../model/stored-attachment.js";
+import type {StoredMessage} from "../model/stored-message.js";
+import {logError} from "../util/utils.js";
 import type {SpeechRequest} from "@mistralai/mistralai/models/components";
-import {createMistralClient, createOpenAiClient, resolveAiRuntimeTarget} from "./ai-runtime-target";
-import {PIPELINE_ATTACHMENT_LIMIT_BYTES} from "./user-request-pipeline";
+import {createMistralClient, createOpenAiClient, resolveAiRuntimeTarget} from "./ai-runtime-target.js";
+import {PIPELINE_ATTACHMENT_LIMIT_BYTES} from "./user-request-pipeline/types.js";
 
 const MAX_TTS_TEXT_CHARS = 4096;
 
@@ -43,7 +43,7 @@ export type TextToSpeechRequest = {
     text: string;
     voice?: string;
     speed?: number;
-    runtimeConfig?: import("./ai-runtime-target").AiProviderInstanceRuntimeConfig;
+    runtimeConfig?: import("./ai-runtime-target.js").AiProviderInstanceRuntimeConfig;
 };
 
 export type TextToSpeechProviderResolution = {
@@ -75,6 +75,7 @@ function assertText(text: string): string {
 export function isTextToSpeechConfigured(provider: AiProvider): boolean {
     switch (provider) {
         case AiProvider.OPENAI:
+        case AiProvider.OPENAI_COMPATIBLE:
             const openAiTarget = resolveAiRuntimeTarget(provider, "textToSpeech");
             return !!openAiTarget.apiKey && !!openAiTarget.model;
         case AiProvider.MISTRAL:
@@ -91,6 +92,7 @@ async function isTextToSpeechConfiguredForUserProvider(userId: number, provider:
 
     switch (provider) {
         case AiProvider.OPENAI:
+        case AiProvider.OPENAI_COMPATIBLE:
         case AiProvider.MISTRAL:
             return !!target.apiKey && !!target.model;
         case AiProvider.OLLAMA:
@@ -138,7 +140,8 @@ export async function synthesizeSpeech(request: TextToSpeechRequest): Promise<Sy
 
     switch (request.provider) {
         case AiProvider.OPENAI:
-            return synthesizeOpenAiSpeech(text, request.voice, request.speed, request.runtimeConfig);
+        case AiProvider.OPENAI_COMPATIBLE:
+            return synthesizeOpenAiSpeech(request.provider, text, request.voice, request.speed, request.runtimeConfig);
         case AiProvider.MISTRAL:
             return synthesizeMistralSpeech(text, request.voice, request.speed, request.runtimeConfig);
         case AiProvider.OLLAMA:
@@ -146,15 +149,17 @@ export async function synthesizeSpeech(request: TextToSpeechRequest): Promise<Sy
     }
 }
 
-async function synthesizeOpenAiSpeech(text: string, voice?: string, speed?: number, runtimeConfig?: import("./ai-runtime-target").AiProviderInstanceRuntimeConfig): Promise<SynthesizedSpeech> {
-    const target = resolveAiRuntimeTarget(AiProvider.OPENAI, "textToSpeech", undefined, runtimeConfig);
+async function synthesizeOpenAiSpeech(provider: AiProvider, text: string, voice?: string, speed?: number, runtimeConfig?: import("./ai-runtime-target.js").AiProviderInstanceRuntimeConfig): Promise<SynthesizedSpeech> {
+    const target = resolveAiRuntimeTarget(provider, "textToSpeech", undefined, runtimeConfig);
     const openAi = createOpenAiClient(target);
+    const defaultVoice = provider === AiProvider.OPENAI ? Environment.OPENAI_TTS_VOICE : Environment.OPENAI_COMPATIBLE_TTS_VOICE;
+    const instructions = provider === AiProvider.OPENAI ? Environment.OPENAI_TTS_INSTRUCTIONS : Environment.OPENAI_COMPATIBLE_TTS_INSTRUCTIONS;
     const speechRequest: Parameters<typeof openAi.audio.speech.create>[0] & {speed?: number} = {
         model: target.model,
-        voice: voice || Environment.OPENAI_TTS_VOICE,
+        voice: voice || defaultVoice,
         input: text,
         response_format: "mp3",
-        instructions: Environment.OPENAI_TTS_INSTRUCTIONS,
+        instructions,
     };
     if (speed !== undefined) speechRequest.speed = speed;
     const response = await openAi.audio.speech.create(speechRequest);
@@ -162,9 +167,9 @@ async function synthesizeOpenAiSpeech(text: string, voice?: string, speed?: numb
     const buffer = Buffer.from(await response.arrayBuffer());
 
     return writeSpeechFile({
-        provider: AiProvider.OPENAI,
+        provider,
         model: target.model,
-        voice: voice || Environment.OPENAI_TTS_VOICE,
+        voice: voice || defaultVoice,
         buffer,
         format: "mp3",
         mimeType: "audio/mpeg",
@@ -172,7 +177,7 @@ async function synthesizeOpenAiSpeech(text: string, voice?: string, speed?: numb
     });
 }
 
-async function synthesizeMistralSpeech(text: string, voice?: string, speed?: number, runtimeConfig?: import("./ai-runtime-target").AiProviderInstanceRuntimeConfig): Promise<SynthesizedSpeech> {
+async function synthesizeMistralSpeech(text: string, voice?: string, speed?: number, runtimeConfig?: import("./ai-runtime-target.js").AiProviderInstanceRuntimeConfig): Promise<SynthesizedSpeech> {
     const target = resolveAiRuntimeTarget(AiProvider.MISTRAL, "textToSpeech", undefined, runtimeConfig);
     const mistralAi = createMistralClient(target);
     const request: SpeechRequest = {

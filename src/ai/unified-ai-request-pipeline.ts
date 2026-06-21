@@ -1,27 +1,27 @@
-import {AiProvider} from "../model/ai-provider";
-import {AI_VOICE_MODE_TRANSCRIPT, DEFAULT_AI_RESPONSE_LANGUAGE} from "../common/user-ai-settings";
-import {Environment} from "../common/environment";
-import {UserRequestPipeline} from "./user-request-pipeline";
-import type {UserRequestPipelineState, UserRequestPipelineStage} from "./user-request-pipeline";
-import {PipelineFallbackNotifier} from "./user-request-pipeline/fallback-notifier";
-import {buildToolRankFallbackTargetDetails} from "./user-request-pipeline/fallback-target-details";
-import {mergeReplyChainDownloads, shouldPreferCurrentDownloads} from "./reply-chain-downloads";
-import {attachmentsToDownloadedFiles} from "./telegram-attachments";
-import type {AiDownloadedFile} from "./telegram-attachments";
-import type {TelegramStreamMessage} from "./telegram-stream-message";
-import type {ChatMessage} from "./chat-messages-types";
-import type {OpenAIChatMessage} from "./openai-chat-message";
-import type {MistralChatMessage} from "./mistral-chat-message";
-import type {PreparedDocumentRag} from "./document-rag-pipeline";
-import {prepareDocumentRag} from "./document-rag-pipeline";
-import {persistRagArtifactAttachment} from "./rag-artifact-store";
-import {persistTranscriptArtifactAttachment} from "./transcript-artifact-store";
-import type {ToolRuntimeContext} from "./tools/runtime";
+import {AiProvider} from "../model/ai-provider.js";
+import {AI_VOICE_MODE_TRANSCRIPT, DEFAULT_AI_RESPONSE_LANGUAGE} from "../common/user-ai-settings.js";
+import {Environment} from "../common/environment.js";
+import {UserRequestPipeline} from "./user-request-pipeline/pipeline.js";
+import type {UserRequestPipelineState, UserRequestPipelineStage} from "./user-request-pipeline/types.js";
+import {PipelineFallbackNotifier} from "./user-request-pipeline/fallback-notifier.js";
+import {buildToolRankFallbackTargetDetails} from "./user-request-pipeline/fallback-target-details.js";
+import {mergeReplyChainDownloads, shouldPreferCurrentDownloads} from "./reply-chain-downloads.js";
+import {attachmentsToDownloadedFiles} from "./telegram-attachments.js";
+import type {AiDownloadedFile} from "./telegram-attachments.js";
+import type {TelegramStreamMessage} from "./telegram-stream-message.js";
+import type {ChatMessage} from "./chat-messages-types.js";
+import type {OpenAIChatMessage} from "./openai-chat-message.js";
+import type {MistralChatMessage} from "./mistral-chat-message.js";
+import type {PreparedDocumentRag} from "./document-rag-pipeline.js";
+import {prepareDocumentRag} from "./document-rag-pipeline.js";
+import {persistRagArtifactAttachment} from "./rag-artifact-store.js";
+import {persistTranscriptArtifactAttachment} from "./transcript-artifact-store.js";
+import type {ToolRuntimeContext} from "./tools/runtime.js";
 import {recordPipelineFallback, recordRagRun} from "../common/ai-observability.js";
-import {appendTranscriptToChatMessages, collectTextMessages, initialStatus, providerName, stripAudioFromRunnerMessages, toolRuntimeContextFromDownloads, transcribeAudioIfNeeded, collectStoredReplyChainAttachments} from "./unified-ai-runner.shared";
-import type {RuntimeConfigSnapshot, UnifiedRunOptions} from "./unified-ai-runner.shared";
-import {aiLog} from "../logging/ai-logger";
-import {isTranscribableAudioDownload} from "./speech-to-text";
+import {appendTranscriptToChatMessages, collectTextMessages, initialStatus, providerName, stripAudioFromRunnerMessages, toolRuntimeContextFromDownloads, transcribeAudioIfNeeded, collectStoredReplyChainAttachments} from "./unified-ai-runner.shared.js";
+import type {RuntimeConfigSnapshot, UnifiedRunOptions} from "./unified-ai-runner.shared.js";
+import {aiLog} from "../logging/ai-logger.js";
+import {isTranscribableAudioDownload} from "./speech-to-text.js";
 
 export type PreparedUnifiedAiRequest = {
     chatMessages: Array<OpenAIChatMessage | MistralChatMessage | ChatMessage>;
@@ -52,6 +52,8 @@ function runtimeTargetFor(options: UnifiedRunOptions, config: RuntimeConfigSnaps
         ? config.ollamaChatTarget
         : options.provider === AiProvider.MISTRAL
             ? config.mistralChatTarget
+            : options.provider === AiProvider.OPENAI_COMPATIBLE
+                ? config.openAiCompatibleChatTarget
             : config.openAiChatTarget;
 }
 
@@ -253,6 +255,8 @@ export async function prepareUnifiedAiRequestPipeline(params: {
                     messageId: options.msg.message_id,
                     details: prepared.preparedDocumentRag?.provider === AiProvider.OPENAI
                         ? {uploadedFileIds: prepared.preparedDocumentRag.uploadedFileIds}
+                        : prepared.preparedDocumentRag?.provider === AiProvider.OPENAI_COMPATIBLE
+                            ? {uploadedFileIds: prepared.preparedDocumentRag.uploadedFileIds}
                         : prepared.preparedDocumentRag?.provider === AiProvider.OLLAMA
                             ? {
                                 embeddingModel: config.ollamaDocumentsTarget.model,

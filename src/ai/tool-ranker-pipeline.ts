@@ -99,6 +99,8 @@ export function buildRankerTarget(config: RuntimeConfigSnapshot, provider: AiPro
             ? config.mistralToolRankerTarget
             : provider === AiProvider.OPENAI
                 ? config.openAiToolRankerTarget
+                : provider === AiProvider.OPENAI_COMPATIBLE
+                    ? config.openAiCompatibleToolRankerTarget
                 : undefined;
 
     if (!target?.model) return undefined;

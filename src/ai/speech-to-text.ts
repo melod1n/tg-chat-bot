@@ -1,16 +1,16 @@
 import fs, {openAsBlob} from "node:fs";
-import {AiProvider} from "../model/ai-provider";
+import {AiProvider} from "../model/ai-provider.js";
 import {
     normalizeAiProviderChoice,
     resolveEffectiveAiProviderForUser,
     ensureValidUserAiSettings,
     resolveAiProviderInstanceRuntimeConfigForProvider,
-} from "../common/user-ai-settings";
-import {providerDisplayName} from "./provider-aliases";
-import type {AiDownloadedFile} from "./telegram-attachments";
-import {isOllamaSpeechToTextModel} from "./speech-to-text-models";
-import {createMistralClient, createOllamaClient, createOpenAiClient, resolveAiRuntimeTarget} from "./ai-runtime-target";
-import {Environment} from "../common/environment";
+} from "../common/user-ai-settings.js";
+import {providerDisplayName} from "./provider-aliases.js";
+import type {AiDownloadedFile} from "./telegram-attachments.js";
+import {isOllamaSpeechToTextModel} from "./speech-to-text-models.js";
+import {createMistralClient, createOllamaClient, createOpenAiClient, resolveAiRuntimeTarget} from "./ai-runtime-target.js";
+import {Environment} from "../common/environment.js";
 
 export type TranscribedSpeech = {
     provider: AiProvider;
@@ -23,7 +23,7 @@ export type SpeechToTextRequest = {
     provider: AiProvider;
     audio: AiDownloadedFile;
     signal?: AbortSignal;
-    runtimeConfig?: import("./ai-runtime-target").AiProviderInstanceRuntimeConfig;
+    runtimeConfig?: import("./ai-runtime-target.js").AiProviderInstanceRuntimeConfig;
 };
 
 export type SpeechToTextProviderResolution = {
@@ -43,6 +43,7 @@ export function isTranscribableAudioDownload(download: AiDownloadedFile): boolea
 export function isSpeechToTextConfigured(provider: AiProvider): boolean {
     switch (provider) {
         case AiProvider.OPENAI:
+        case AiProvider.OPENAI_COMPATIBLE:
             const openAiTarget = resolveAiRuntimeTarget(provider, "speechToText");
             return !!openAiTarget.apiKey && !!openAiTarget.model;
         case AiProvider.MISTRAL:
@@ -60,6 +61,7 @@ async function isSpeechToTextConfiguredForUserProvider(userId: number, provider:
 
     switch (provider) {
         case AiProvider.OPENAI:
+        case AiProvider.OPENAI_COMPATIBLE:
             return !!target.apiKey && !!target.model;
         case AiProvider.MISTRAL:
             return !!target.apiKey && !!target.model;
@@ -115,7 +117,8 @@ export async function transcribeSpeech(request: SpeechToTextRequest): Promise<Tr
 
     switch (request.provider) {
         case AiProvider.OPENAI:
-            return transcribeOpenAiSpeech(request.audio, request.signal, request.runtimeConfig);
+        case AiProvider.OPENAI_COMPATIBLE:
+            return transcribeOpenAiSpeech(request.provider, request.audio, request.signal, request.runtimeConfig);
         case AiProvider.MISTRAL:
             return transcribeMistralSpeech(request.audio, request.signal, request.runtimeConfig);
         case AiProvider.OLLAMA:
@@ -127,7 +130,7 @@ export async function transcribeSpeechDownloads(provider: AiProvider, downloads:
     return transcribeSpeechDownloadsWithConfig(provider, downloads, undefined, signal);
 }
 
-export async function transcribeSpeechDownloadsWithConfig(provider: AiProvider, downloads: AiDownloadedFile[], runtimeConfig?: import("./ai-runtime-target").AiProviderInstanceRuntimeConfig, signal?: AbortSignal): Promise<string> {
+export async function transcribeSpeechDownloadsWithConfig(provider: AiProvider, downloads: AiDownloadedFile[], runtimeConfig?: import("./ai-runtime-target.js").AiProviderInstanceRuntimeConfig, signal?: AbortSignal): Promise<string> {
     const audios = downloads.filter(isTranscribableAudioDownload);
     const transcriptions: string[] = [];
 
@@ -146,8 +149,8 @@ export async function transcribeSpeechDownloadsWithConfig(provider: AiProvider, 
     return transcriptions.join("\n\n").trim();
 }
 
-async function transcribeOpenAiSpeech(audio: AiDownloadedFile, signal?: AbortSignal, runtimeConfig?: import("./ai-runtime-target").AiProviderInstanceRuntimeConfig): Promise<TranscribedSpeech> {
-    const target = resolveAiRuntimeTarget(AiProvider.OPENAI, "speechToText", undefined, runtimeConfig);
+async function transcribeOpenAiSpeech(provider: AiProvider, audio: AiDownloadedFile, signal?: AbortSignal, runtimeConfig?: import("./ai-runtime-target.js").AiProviderInstanceRuntimeConfig): Promise<TranscribedSpeech> {
+    const target = resolveAiRuntimeTarget(provider, "speechToText", undefined, runtimeConfig);
     const openAi = createOpenAiClient(target);
     const file = fs.createReadStream(audio.path);
     try {
@@ -157,7 +160,7 @@ async function transcribeOpenAiSpeech(audio: AiDownloadedFile, signal?: AbortSig
         }, {signal});
 
         return {
-            provider: AiProvider.OPENAI,
+            provider,
             model: target.model,
             text: result.text || "",
             fileName: audio.fileName,
@@ -167,7 +170,7 @@ async function transcribeOpenAiSpeech(audio: AiDownloadedFile, signal?: AbortSig
     }
 }
 
-async function transcribeMistralSpeech(audio: AiDownloadedFile, signal?: AbortSignal, runtimeConfig?: import("./ai-runtime-target").AiProviderInstanceRuntimeConfig): Promise<TranscribedSpeech> {
+async function transcribeMistralSpeech(audio: AiDownloadedFile, signal?: AbortSignal, runtimeConfig?: import("./ai-runtime-target.js").AiProviderInstanceRuntimeConfig): Promise<TranscribedSpeech> {
     const target = resolveAiRuntimeTarget(AiProvider.MISTRAL, "speechToText", undefined, runtimeConfig);
     const mistralAi = createMistralClient(target);
     const result = await mistralAi.audio.transcriptions.complete({
@@ -183,7 +186,7 @@ async function transcribeMistralSpeech(audio: AiDownloadedFile, signal?: AbortSi
     };
 }
 
-async function transcribeOllamaSpeech(audio: AiDownloadedFile, signal?: AbortSignal, runtimeConfig?: import("./ai-runtime-target").AiProviderInstanceRuntimeConfig): Promise<TranscribedSpeech> {
+async function transcribeOllamaSpeech(audio: AiDownloadedFile, signal?: AbortSignal, runtimeConfig?: import("./ai-runtime-target.js").AiProviderInstanceRuntimeConfig): Promise<TranscribedSpeech> {
     if (signal?.aborted) throw new Error("Aborted");
 
     const target = resolveAiRuntimeTarget(AiProvider.OLLAMA, "speechToText", undefined, runtimeConfig);

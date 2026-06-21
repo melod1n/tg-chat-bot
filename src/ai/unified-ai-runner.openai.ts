@@ -1,36 +1,37 @@
 import type {Message} from "typescript-telegram-bot-api";
 import {toFile} from "openai";
 import type {OpenAI} from "openai";
-import {Environment} from "../common/environment";
-import type {TelegramStreamMessage} from "./telegram-stream-message";
-import type {ToolRuntimeContext} from "./tools/runtime";
-import type {OpenAIChatMessage} from "./openai-chat-message";
+import {Environment} from "../common/environment.js";
+import type {TelegramStreamMessage} from "./telegram-stream-message.js";
+import type {ToolRuntimeContext} from "./tools/runtime.js";
+import type {OpenAIChatMessage} from "./openai-chat-message.js";
 import type {
     ResponseCreateParamsNonStreaming,
     ResponseCreateParamsStreaming,
     ResponseInputItem,
     ResponseStreamEvent
 } from "openai/resources/responses/responses";
-import {createOpenAiClient} from "./ai-runtime-target";
-import {aiLog, aiLogDuration, aiLogMessageIdentity, aiLogProviderTarget, aiLogToolCall} from "../logging/ai-logger";
+import {createOpenAiClient} from "./ai-runtime-target.js";
+import {aiLog, aiLogDuration, aiLogMessageIdentity, aiLogProviderTarget, aiLogToolCall} from "../logging/ai-logger.js";
 
-import {allToolSchemaNames, collectOpenAiResponseCodeInterpreterCalls, collectOpenAiResponseImages, collectOpenAiResponseText, MAX_TOOL_ROUNDS, OPENAI_IMAGE_PARTIALS, openAiResponseItemCallId, safeJsonParseObject, showOpenAiGeneratedImage} from "./unified-ai-runner.shared";
-import type {AsyncIterableStream, OpenAiResponseLike, OpenAiResponseOutputItem, RuntimeConfigSnapshot, ToolCallData, ToolExecutionMemory} from "./unified-ai-runner.shared";
-import {executeToolBatchWithAdapter} from "./tool-batch-runner";
-import {decideToolLoopContinuation} from "./tool-loop-control";
-import {runToolLoopRounds} from "./tool-loop-runner";
-import {runSingleModelRequest} from "./model-call-stage";
+import {allToolSchemaNames, collectOpenAiResponseCodeInterpreterCalls, collectOpenAiResponseImages, collectOpenAiResponseText, MAX_TOOL_ROUNDS, OPENAI_IMAGE_PARTIALS, openAiFamilyRuntimeConfig, openAiResponseItemCallId, safeJsonParseObject, showOpenAiGeneratedImage} from "./unified-ai-runner.shared.js";
+import type {AsyncIterableStream, OpenAiResponseLike, OpenAiResponseOutputItem, RuntimeConfigSnapshot, ToolCallData, ToolExecutionMemory} from "./unified-ai-runner.shared.js";
+import {executeToolBatchWithAdapter} from "./tool-batch-runner.js";
+import {decideToolLoopContinuation} from "./tool-loop-control.js";
+import {runToolLoopRounds} from "./tool-loop-runner.js";
+import {runSingleModelRequest} from "./model-call-stage.js";
 import {ensureToolsSelected} from "./tool-mappers.js";
 import {MEMORY_TOOL_NAMES} from "./tools/user-memory.js";
-import {logError} from "../util/utils";
-import type {AiDownloadedFile} from "./telegram-attachments";
-import {AiProvider} from "../model/ai-provider";
-import {getProviderAdapter} from "./provider-adapters";
-import {runToolRankStage} from "./tool-rank-stage";
+import {logError} from "../util/utils.js";
+import type {AiDownloadedFile} from "./telegram-attachments.js";
+import {AiProvider} from "../model/ai-provider.js";
+import {getProviderAdapter} from "./provider-adapters.js";
+import {runToolRankStage} from "./tool-rank-stage.js";
 import {tryToUploadFiles} from "./openai-upload-files.js";
 import {buildOpenAiResponsesRequest} from "./openai-responses-request.js";
 
 export async function runOpenAi(
+    provider: AiProvider,
     msg: Message,
     messages: OpenAIChatMessage[],
     streamMessage: TelegramStreamMessage,
@@ -43,10 +44,11 @@ export async function runOpenAi(
     documentRag?: OpenAiDocumentRagContext,
 ): Promise<void> {
     const runnerStartedAt = Date.now();
-    const openAi = createOpenAiClient(config.openAiChatTarget);
+    const providerConfig = openAiFamilyRuntimeConfig(provider, config);
+    const openAi = createOpenAiClient(providerConfig.chatTarget);
     const ownsDocumentRag = !documentRag;
     const preparedDocumentRag = documentRag ?? await prepareOpenAiDocumentRag(openAi, downloads.filter(download => download.kind === "document"));
-    const adapter = getProviderAdapter(AiProvider.OPENAI);
+    const adapter = getProviderAdapter(provider);
     let responseInput: Array<ResponseInputItem | OpenAiResponseOutputItem> = adapter.mapMessages(messages) as unknown as Array<ResponseInputItem | OpenAiResponseOutputItem>;
     const availableTools = adapter.rankTools(config, {
         forCreator: msg.from?.id === Environment.CREATOR_ID,
@@ -55,8 +57,8 @@ export async function runOpenAi(
 
     aiLog("info", "openai.run.start", {
         stream,
-        target: aiLogProviderTarget(config.openAiChatTarget),
-        imageTarget: aiLogProviderTarget(config.openAiImageTarget),
+        target: aiLogProviderTarget(providerConfig.chatTarget),
+        imageTarget: aiLogProviderTarget(providerConfig.imageTarget),
         inputMessages: messages.length,
         sourceMessage: aiLogMessageIdentity(sourceMessage),
         hasToolInputFiles: !!toolContext.pythonInputFiles?.length,
@@ -71,8 +73,8 @@ export async function runOpenAi(
                 const roundStartedAt = Date.now();
                 aiLog("debug", "openai.round.start", {round, inputItems: responseInput.length, stream});
                 const rankResult = await runToolRankStage({
-                    provider: AiProvider.OPENAI,
-                    model: config.openAiChatTarget.model,
+                    provider,
+                    model: providerConfig.chatTarget.model,
                     round,
                     config,
                     availableTools,
@@ -101,7 +103,7 @@ export async function runOpenAi(
 
                 if (!stream) {
                     const request = buildOpenAiResponsesRequest({
-                        model: config.openAiChatTarget.model,
+                        model: providerConfig.chatTarget.model,
                         input: responseInput,
                         tools: requestTools as ResponseCreateParamsNonStreaming["tools"],
                     });
@@ -126,7 +128,7 @@ export async function runOpenAi(
                                 sourceMessage,
                                 image,
                                 `final_${round}`,
-                                Environment.getImageGenDoneText(config.openAiImageTarget.model),
+                                Environment.getImageGenDoneText(providerConfig.imageTarget.model),
                                 true,
                             );
                         }
@@ -171,8 +173,8 @@ export async function runOpenAi(
                         streamMessage,
                         toolContext: {
                             ...toolContext,
-                            provider: AiProvider.OPENAI,
-                            runtimeTarget: config.openAiChatTarget,
+                            provider,
+                            runtimeTarget: providerConfig.chatTarget,
                         },
                         toolMemory,
                         adapter,
@@ -215,7 +217,7 @@ export async function runOpenAi(
 
                 let completedResponse: OpenAiResponseLike | null = null;
                 const request = buildOpenAiResponsesRequest({
-                    model: config.openAiChatTarget.model,
+                    model: providerConfig.chatTarget.model,
                     input: responseInput,
                     stream: true,
                     tools: requestTools as ResponseCreateParamsStreaming["tools"],
@@ -340,9 +342,9 @@ export async function runOpenAi(
                             sourceMessage,
                             image,
                             `final_${round}`,
-                            Environment.getImageGenDoneText(config.openAiImageTarget.model),
-                            true,
-                        );
+                                Environment.getImageGenDoneText(providerConfig.imageTarget.model),
+                                true,
+                            );
                     }
                 }
 
@@ -385,8 +387,8 @@ export async function runOpenAi(
                     streamMessage,
                     toolContext: {
                         ...toolContext,
-                        provider: AiProvider.OPENAI,
-                        runtimeTarget: config.openAiChatTarget,
+                        provider,
+                        runtimeTarget: providerConfig.chatTarget,
                     },
                     toolMemory,
                     adapter,

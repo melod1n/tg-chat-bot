@@ -215,7 +215,8 @@ export class ToolRanker {
                 const message = response.choices?.[0]?.message;
                 return typeof message?.content === "string" ? message.content.trim() : "";
             }
-            case AiProvider.OPENAI: {
+            case AiProvider.OPENAI:
+            case AiProvider.OPENAI_COMPATIBLE: {
                 const openAi = createOpenAiClient(target);
                 const messages = [
                     {role: "system", content: prompt},

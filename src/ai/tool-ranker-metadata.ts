@@ -1,4 +1,4 @@
-import type {BoundaryValue} from "../common/boundary-types";
+import type {BoundaryValue} from "../common/boundary-types.js";
 
 export type ToolRankerExample = {
     user: string;

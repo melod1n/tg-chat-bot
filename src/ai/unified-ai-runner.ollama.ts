@@ -1,34 +1,34 @@
 // Ollama provider runner extracted from unified-ai-runner.ts.
 import * as fs from "node:fs";
 import path from "node:path";
-import {Environment} from "../common/environment";
-import type {BoundaryValue} from "../common/boundary-types";
-import {bot, notesDir} from "../index";
-import {clamp, logError} from "../util/utils";
-import type {TelegramStreamMessage} from "./telegram-stream-message";
-import type {ChatMessage} from "./chat-messages-types";
+import {Environment} from "../common/environment.js";
+import type {BoundaryValue} from "../common/boundary-types.js";
+import {bot, notesDir} from "../index.js";
+import {clamp, logError} from "../util/utils.js";
+import type {TelegramStreamMessage} from "./telegram-stream-message.js";
+import type {ChatMessage} from "./chat-messages-types.js";
 import type {ChatRequest, Tool} from "ollama";
-import type {ToolRuntimeContext} from "./tools/runtime";
-import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
-import {loadOllamaModel, unloadAllOllamaModels} from "./tools/utils";
-import {createOllamaClient} from "./ai-runtime-target";
-import {aiLog, aiLogDuration, aiLogMessageIdentity, aiLogProviderTarget, aiLogToolCall} from "../logging/ai-logger";
-import {getProviderAdapter} from "./provider-adapters";
-import {runToolRankStage} from "./tool-rank-stage";
+import type {ToolRuntimeContext} from "./tools/runtime.js";
+import {enqueueTelegramApiCall} from "../util/telegram-api-queue.js";
+import {loadOllamaModel, unloadAllOllamaModels} from "./tools/utils.js";
+import {createOllamaClient} from "./ai-runtime-target.js";
+import {aiLog, aiLogDuration, aiLogMessageIdentity, aiLogProviderTarget, aiLogToolCall} from "../logging/ai-logger.js";
+import {getProviderAdapter} from "./provider-adapters.js";
+import {runToolRankStage} from "./tool-rank-stage.js";
 import {ensureToolsSelected} from "./tool-mappers.js";
 import {MEMORY_TOOL_NAMES} from "./tools/user-memory.js";
 
-import {allToolSchemaNames, dedupeToolCalls, DEFAULT_OLLAMA_CONTEXT_SIZE, isOllamaModelActive, isRecord, MAX_OLLAMA_CONTEXT_SIZE, MAX_TOOL_ROUNDS, MIN_OLLAMA_CONTEXT_SIZE, roundStatus, safeJsonParseObject} from "./unified-ai-runner.shared";
-import type {RuntimeConfigSnapshot, Think, ToolCallData, ToolExecutionMemory} from "./unified-ai-runner.shared";
-import {executeToolBatchWithAdapter} from "./tool-batch-runner";
-import {decideToolLoopContinuation} from "./tool-loop-control";
-import {runToolLoopRounds} from "./tool-loop-runner";
-import {runSingleModelRequest} from "./model-call-stage";
-import {getToolPrompts} from "./tools/registry";
-import {GetNoteFileResultSchema} from "./tools/notes";
-import type {GetNoteFileResult} from "./tools/notes";
-import {getModelCapabilities} from "./provider-model-runtime";
-import {AiProvider} from "../model/ai-provider";
+import {allToolSchemaNames, dedupeToolCalls, DEFAULT_OLLAMA_CONTEXT_SIZE, isOllamaModelActive, isRecord, MAX_OLLAMA_CONTEXT_SIZE, MAX_TOOL_ROUNDS, MIN_OLLAMA_CONTEXT_SIZE, roundStatus, safeJsonParseObject} from "./unified-ai-runner.shared.js";
+import type {RuntimeConfigSnapshot, Think, ToolCallData, ToolExecutionMemory} from "./unified-ai-runner.shared.js";
+import {executeToolBatchWithAdapter} from "./tool-batch-runner.js";
+import {decideToolLoopContinuation} from "./tool-loop-control.js";
+import {runToolLoopRounds} from "./tool-loop-runner.js";
+import {runSingleModelRequest} from "./model-call-stage.js";
+import {getToolPrompts} from "./tools/registry.js";
+import {GetNoteFileResultSchema} from "./tools/notes.js";
+import type {GetNoteFileResult} from "./tools/notes.js";
+import {getModelCapabilities} from "./provider-model-runtime.js";
+import {AiProvider} from "../model/ai-provider.js";
 import type {Message} from "typescript-telegram-bot-api";
 
 export async function runOllama(

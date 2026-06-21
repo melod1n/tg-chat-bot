@@ -1,21 +1,21 @@
-import {Environment} from "../common/environment";
-import type {TelegramStreamMessage} from "./telegram-stream-message";
-import type {ToolRuntimeContext} from "./tools/runtime";
-import type {MistralChatMessage} from "./mistral-chat-message";
-import {createMistralClient} from "./ai-runtime-target";
-import {aiLog, aiLogDuration, aiLogProviderTarget, aiLogToolCall} from "../logging/ai-logger";
-import {AiProvider} from "../model/ai-provider";
-import {getProviderAdapter} from "./provider-adapters";
-import {runToolRankStage} from "./tool-rank-stage";
+import {Environment} from "../common/environment.js";
+import type {TelegramStreamMessage} from "./telegram-stream-message.js";
+import type {ToolRuntimeContext} from "./tools/runtime.js";
+import type {MistralChatMessage} from "./mistral-chat-message.js";
+import {createMistralClient} from "./ai-runtime-target.js";
+import {aiLog, aiLogDuration, aiLogProviderTarget, aiLogToolCall} from "../logging/ai-logger.js";
+import {AiProvider} from "../model/ai-provider.js";
+import {getProviderAdapter} from "./provider-adapters.js";
+import {runToolRankStage} from "./tool-rank-stage.js";
 import {ensureToolsSelected} from "./tool-mappers.js";
 import {MEMORY_TOOL_NAMES} from "./tools/user-memory.js";
 
-import {MAX_TOOL_ROUNDS, roundStatus, StreamingToolCallAccumulator} from "./unified-ai-runner.shared";
-import type {MistralDocumentReference, RuntimeConfigSnapshot, ToolCallData, ToolExecutionMemory} from "./unified-ai-runner.shared";
-import {executeToolBatchWithAdapter} from "./tool-batch-runner";
-import {decideToolLoopContinuation} from "./tool-loop-control";
-import {runToolLoopRounds} from "./tool-loop-runner";
-import {runSingleModelRequest} from "./model-call-stage";
+import {MAX_TOOL_ROUNDS, roundStatus, StreamingToolCallAccumulator} from "./unified-ai-runner.shared.js";
+import type {MistralDocumentReference, RuntimeConfigSnapshot, ToolCallData, ToolExecutionMemory} from "./unified-ai-runner.shared.js";
+import {executeToolBatchWithAdapter} from "./tool-batch-runner.js";
+import {decideToolLoopContinuation} from "./tool-loop-control.js";
+import {runToolLoopRounds} from "./tool-loop-runner.js";
+import {runSingleModelRequest} from "./model-call-stage.js";
 import type {Message} from "typescript-telegram-bot-api";
 
 export async function runMistral(

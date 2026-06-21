@@ -2,7 +2,7 @@ import type {Message} from "typescript-telegram-bot-api";
 import * as fs from "node:fs";
 import path from "node:path";
 import {createHash} from "node:crypto";
-import type {BoundaryValue} from "../common/boundary-types";
+import type {BoundaryValue} from "../common/boundary-types.js";
 import {AiProvider} from "../model/ai-provider.js";
 import type {ToolRankerFallbackPolicy} from "../common/policies.js";
 import {Environment} from "../common/environment.js";
@@ -42,17 +42,17 @@ import {filterUserVisibleStoredAttachments} from "../common/attachment-visibilit
 import {getTelegramTextLimit} from "../common/telegram-message-limits.js";
 
 export type {Message} from "typescript-telegram-bot-api";
-export type {AiRuntimeTarget} from "./ai-runtime-target";
-export type {AiDownloadedFile} from "./telegram-attachments";
-export type {StoredAttachment} from "../model/stored-attachment";
-export type {AiChatMessage, ChatMessage} from "./chat-messages-types";
-export type {ToolRuntimeContext} from "./tools/runtime";
-export type {MessageImagePart, MessagePart} from "../common/message-part";
-export type {OpenAIChatMessage} from "./openai-chat-message";
-export type {MistralChatMessage} from "./mistral-chat-message";
-export type {OllamaChatMessage} from "./ollama-chat-message";
-export type {TelegramArtifactFile} from "./telegram-stream-message";
-export {TelegramStreamMessage} from "./telegram-stream-message";
+export type {AiRuntimeTarget} from "./ai-runtime-target.js";
+export type {AiDownloadedFile} from "./telegram-attachments.js";
+export type {StoredAttachment} from "../model/stored-attachment.js";
+export type {AiChatMessage, ChatMessage} from "./chat-messages-types.js";
+export type {ToolRuntimeContext} from "./tools/runtime.js";
+export type {MessageImagePart, MessagePart} from "../common/message-part.js";
+export type {OpenAIChatMessage} from "./openai-chat-message.js";
+export type {MistralChatMessage} from "./mistral-chat-message.js";
+export type {OllamaChatMessage} from "./ollama-chat-message.js";
+export type {TelegramArtifactFile} from "./telegram-stream-message.js";
+export {TelegramStreamMessage} from "./telegram-stream-message.js";
 export type {ChatRequest, ListResponse, Ollama, Tool} from "ollama";
 export type {
     ResponseCreateParamsNonStreaming,
@@ -285,6 +285,14 @@ export type RuntimeConfigSnapshot = {
     openAiEnableCodeInterpreter: boolean;
     openAiEnableImageGeneration: boolean;
     openAiEnableWebSearch: boolean;
+
+    openAiCompatibleChatTarget: AiRuntimeTarget;
+    openAiCompatibleImageTarget: AiRuntimeTarget;
+    openAiCompatibleToolRankerTarget?: AiRuntimeTarget;
+    openAiCompatibleEnableFileSearch: boolean;
+    openAiCompatibleEnableCodeInterpreter: boolean;
+    openAiCompatibleEnableImageGeneration: boolean;
+    openAiCompatibleEnableWebSearch: boolean;
 };
 
 export function snapshotRuntimeConfig(): RuntimeConfigSnapshot {
@@ -324,6 +332,66 @@ export function snapshotRuntimeConfig(): RuntimeConfigSnapshot {
         openAiEnableCodeInterpreter: Environment.OPENAI_ENABLE_CODE_INTERPRETER,
         openAiEnableImageGeneration: Environment.OPENAI_ENABLE_IMAGE_GENERATION,
         openAiEnableWebSearch: Environment.OPENAI_ENABLE_WEB_SEARCH,
+
+        openAiCompatibleChatTarget: resolveAiRuntimeTarget(AiProvider.OPENAI_COMPATIBLE, "chat"),
+        openAiCompatibleImageTarget: resolveAiRuntimeTarget(AiProvider.OPENAI_COMPATIBLE, "outputImages"),
+        openAiCompatibleToolRankerTarget: resolveAiRuntimeTarget(AiProvider.OPENAI_COMPATIBLE, "toolRank"),
+        openAiCompatibleEnableFileSearch: Environment.OPENAI_COMPATIBLE_ENABLE_FILE_SEARCH,
+        openAiCompatibleEnableCodeInterpreter: Environment.OPENAI_COMPATIBLE_ENABLE_CODE_INTERPRETER,
+        openAiCompatibleEnableImageGeneration: Environment.OPENAI_COMPATIBLE_ENABLE_IMAGE_GENERATION,
+        openAiCompatibleEnableWebSearch: Environment.OPENAI_COMPATIBLE_ENABLE_WEB_SEARCH,
+    };
+}
+
+export function openAiFamilyRuntimeConfig(provider: AiProvider, config: RuntimeConfigSnapshot): {
+    chatTarget: AiRuntimeTarget;
+    imageTarget: AiRuntimeTarget;
+    toolRankerTarget?: AiRuntimeTarget;
+    enableFileSearch: boolean;
+    enableCodeInterpreter: boolean;
+    enableImageGeneration: boolean;
+    enableWebSearch: boolean;
+} {
+    if (provider === AiProvider.OPENAI_COMPATIBLE) {
+        return {
+            chatTarget: config.openAiCompatibleChatTarget,
+            imageTarget: config.openAiCompatibleImageTarget,
+            toolRankerTarget: config.openAiCompatibleToolRankerTarget,
+            enableFileSearch: config.openAiCompatibleEnableFileSearch,
+            enableCodeInterpreter: config.openAiCompatibleEnableCodeInterpreter,
+            enableImageGeneration: config.openAiCompatibleEnableImageGeneration,
+            enableWebSearch: config.openAiCompatibleEnableWebSearch,
+        };
+    }
+
+    return {
+        chatTarget: config.openAiChatTarget,
+        imageTarget: config.openAiImageTarget,
+        toolRankerTarget: config.openAiToolRankerTarget,
+        enableFileSearch: config.openAiEnableFileSearch,
+        enableCodeInterpreter: config.openAiEnableCodeInterpreter,
+        enableImageGeneration: config.openAiEnableImageGeneration,
+        enableWebSearch: config.openAiEnableWebSearch,
+    };
+}
+
+export function openAiCompatibleRuntimeConfig(config: RuntimeConfigSnapshot): {
+    chatTarget: AiRuntimeTarget;
+    imageTarget: AiRuntimeTarget;
+    toolRankerTarget?: AiRuntimeTarget;
+    enableFileSearch: boolean;
+    enableCodeInterpreter: boolean;
+    enableImageGeneration: boolean;
+    enableWebSearch: boolean;
+} {
+    return {
+        chatTarget: config.openAiCompatibleChatTarget,
+        imageTarget: config.openAiCompatibleImageTarget,
+        toolRankerTarget: config.openAiCompatibleToolRankerTarget,
+        enableFileSearch: config.openAiCompatibleEnableFileSearch,
+        enableCodeInterpreter: config.openAiCompatibleEnableCodeInterpreter,
+        enableImageGeneration: config.openAiCompatibleEnableImageGeneration,
+        enableWebSearch: config.openAiCompatibleEnableWebSearch,
     };
 }
 
@@ -344,6 +412,8 @@ export function snapshotModel(provider: AiProvider, config: RuntimeConfigSnapsho
             return config.mistralChatTarget.model;
         case AiProvider.OPENAI:
             return config.openAiChatTarget.model;
+        case AiProvider.OPENAI_COMPATIBLE:
+            return config.openAiCompatibleChatTarget.model;
     }
 }
 
@@ -369,6 +439,11 @@ export function providerTargets(provider: AiProvider, config: RuntimeConfigSnaps
                 config.openAiChatTarget,
                 config.openAiToolRankerTarget,
             ].filter((target): target is AiRuntimeTarget => !!target);
+        case AiProvider.OPENAI_COMPATIBLE:
+            return [
+                config.openAiCompatibleChatTarget,
+                config.openAiCompatibleToolRankerTarget,
+            ].filter((target): target is AiRuntimeTarget => !!target);
     }
 }
 
@@ -380,6 +455,8 @@ export function providerChatTarget(provider: AiProvider, config: RuntimeConfigSn
             return config.mistralChatTarget;
         case AiProvider.OPENAI:
             return config.openAiChatTarget;
+        case AiProvider.OPENAI_COMPATIBLE:
+            return config.openAiCompatibleChatTarget;
     }
 }
 
@@ -391,6 +468,8 @@ export function providerName(provider: AiProvider): AiProviderName {
             return "mistral";
         case AiProvider.OPENAI:
             return "openai";
+        case AiProvider.OPENAI_COMPATIBLE:
+            return "openai-compatible";
     }
 }
 
@@ -440,6 +519,8 @@ export function resolveAiRequestQueueTarget(
             return config.mistralChatTarget;
         case AiProvider.OPENAI:
             return config.openAiChatTarget;
+        case AiProvider.OPENAI_COMPATIBLE:
+            return config.openAiCompatibleChatTarget;
     }
 }
 
@@ -598,6 +679,19 @@ export function unsupportedAttachmentText(provider: AiProvider, model: string, k
     }
 }
 
+function supportedRequestAttachmentKinds(provider: AiProvider): Set<AttachmentKind> {
+    switch (provider) {
+        case AiProvider.OPENAI:
+            return new Set<AttachmentKind>(["image", "document", "audio", "video", "video-note"]);
+        case AiProvider.OPENAI_COMPATIBLE:
+            return new Set<AttachmentKind>(["document"]);
+        case AiProvider.MISTRAL:
+            return new Set<AttachmentKind>(["image", "document"]);
+        case AiProvider.OLLAMA:
+            return new Set<AttachmentKind>(["image", "document", "audio", "video-note"]);
+    }
+}
+
 export async function rejectUnsupportedAttachments(
     provider: AiProvider,
     model: string,
@@ -608,6 +702,7 @@ export async function rejectUnsupportedAttachments(
     const kinds = requestedAttachmentKinds ?? await collectRequestedAttachmentKinds(msg);
     let effectiveModel = model || snapshotModel(provider, config);
     const hasAudio = hasAudioAttachmentKind(kinds);
+    const supportedKinds = supportedRequestAttachmentKinds(provider);
 
     if (provider === AiProvider.OLLAMA) {
         effectiveModel = hasAudio ? config.ollamaAudioTarget.model
@@ -625,6 +720,11 @@ export async function rejectUnsupportedAttachments(
     }
 
     const unsupported =
+        (!supportedKinds.has("audio") && hasAudio ? "audio" : null) ??
+        (!supportedKinds.has("image") && kinds.has("image") ? "image" : null) ??
+        (!supportedKinds.has("document") && kinds.has("document") ? "document" : null) ??
+        (!supportedKinds.has("video-note") && kinds.has("video-note") ? "video-note" : null) ??
+        (!supportedKinds.has("video") && kinds.has("video") ? "video" : null) ??
         (hasAudio && !speechToTextSupported ? "audio" : null) ??
         // (kinds.has("image") && !caps.vision?.supported ? "image" : null) ??
         (kinds.has("document") && !caps.documents?.supported ? "document" : null) ??

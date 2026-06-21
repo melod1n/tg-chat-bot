@@ -1,38 +1,40 @@
-import {AiProvider} from "../model/ai-provider";
-import {Environment} from "../common/environment";
-import {ifTrue, logError} from "../util/utils";
-import {UserRequestPipeline} from "./user-request-pipeline";
-import type {UserRequestPipelineState, UserRequestPipelineStage} from "./user-request-pipeline";
-import type {PipelineStageName} from "./user-request-pipeline/types";
-import {getProviderAdapter} from "./provider-adapters";
-import type {AiDownloadedFile} from "./telegram-attachments";
-import type {TelegramStreamMessage} from "./telegram-stream-message";
-import type {PreparedUnifiedAiRequest} from "./unified-ai-request-pipeline";
-import type {OpenAIChatMessage} from "./openai-chat-message";
-import type {MistralChatMessage} from "./mistral-chat-message";
-import type {ChatMessage} from "./chat-messages-types";
-import {allToolSchemaNames, providerName, snapshotModel} from "./unified-ai-runner.shared";
-import type {RuntimeConfigSnapshot, UnifiedRunOptions} from "./unified-ai-runner.shared";
-import {runToolRankStage} from "./tool-rank-stage";
-import {runOpenAi} from "./unified-ai-runner.openai";
-import {runOllama} from "./unified-ai-runner.ollama";
-import {runMistral} from "./unified-ai-runner.mistral";
-import {summarizeModelOutput} from "./response-model-output";
-import {summarizeToolLoop} from "./tool-loop-summary";
-import {persistToolLoopSummaryArtifactAttachment} from "./tool-loop-artifact-store";
-import {PipelineFallbackNotifier} from "./user-request-pipeline/fallback-notifier";
-import {buildToolRankFallbackTargetDetails} from "./user-request-pipeline/fallback-target-details";
+import {AiProvider} from "../model/ai-provider.js";
+import {isOpenAiFamilyProvider} from "../model/ai-provider.js";
+import {Environment} from "../common/environment.js";
+import {ifTrue, logError} from "../util/utils.js";
+import {UserRequestPipeline} from "./user-request-pipeline/pipeline.js";
+import type {UserRequestPipelineState, UserRequestPipelineStage} from "./user-request-pipeline/types.js";
+import type {PipelineStageName} from "./user-request-pipeline/types.js";
+import {getProviderAdapter} from "./provider-adapters.js";
+import type {AiDownloadedFile} from "./telegram-attachments.js";
+import type {TelegramStreamMessage} from "./telegram-stream-message.js";
+import type {PreparedUnifiedAiRequest} from "./unified-ai-request-pipeline.js";
+import type {OpenAIChatMessage} from "./openai-chat-message.js";
+import type {MistralChatMessage} from "./mistral-chat-message.js";
+import type {ChatMessage} from "./chat-messages-types.js";
+import {allToolSchemaNames, providerName, snapshotModel} from "./unified-ai-runner.shared.js";
+import type {RuntimeConfigSnapshot, UnifiedRunOptions} from "./unified-ai-runner.shared.js";
+import {runToolRankStage} from "./tool-rank-stage.js";
+import {runOpenAi} from "./unified-ai-runner.openai.js";
+import {runOpenAiCompatible} from "./unified-ai-runner.openai-compatible.js";
+import {runOllama} from "./unified-ai-runner.ollama.js";
+import {runMistral} from "./unified-ai-runner.mistral.js";
+import {summarizeModelOutput} from "./response-model-output.js";
+import {summarizeToolLoop} from "./tool-loop-summary.js";
+import {persistToolLoopSummaryArtifactAttachment} from "./tool-loop-artifact-store.js";
+import {PipelineFallbackNotifier} from "./user-request-pipeline/fallback-notifier.js";
+import {buildToolRankFallbackTargetDetails} from "./user-request-pipeline/fallback-target-details.js";
 import {
     sendSpeechChatAction,
     sendSynthesizedSpeech,
     speechToOutputAttachmentRecord,
     synthesizeSpeech
-} from "./text-to-speech";
-import {persistFinalTextArtifactAttachment} from "./final-response-artifact-store";
-import {aiLog, aiLogDuration} from "../logging/ai-logger";
+} from "./text-to-speech.js";
+import {persistFinalTextArtifactAttachment} from "./final-response-artifact-store.js";
+import {aiLog, aiLogDuration} from "../logging/ai-logger.js";
 import {recordPipelineFallback, recordTtsRun} from "../common/ai-observability.js";
-import {createOpenAiClient, resolveAiRuntimeTarget} from "./ai-runtime-target";
-import {resolveAiChatOnlyModeForUser, resolveAiProviderInstanceRuntimeConfigForProvider} from "../common/user-ai-settings";
+import {createOpenAiClient, resolveAiRuntimeTarget} from "./ai-runtime-target.js";
+import {resolveAiChatOnlyModeForUser, resolveAiProviderInstanceRuntimeConfigForProvider} from "../common/user-ai-settings.js";
 import {TELEGRAM_RICH_TEXT_LIMIT} from "../common/telegram-message-limits.js";
 
 function nowIso(): string {
@@ -83,6 +85,7 @@ async function runProviderModelCall(params: {
     switch (options.provider) {
         case AiProvider.OPENAI:
             await runOpenAi(
+                AiProvider.OPENAI,
                 options.msg,
                 prepared.chatMessages as OpenAIChatMessage[],
                 streamMessage,
@@ -93,6 +96,20 @@ async function runProviderModelCall(params: {
                 prepared.toolContext,
                 downloads,
                 preparedDocumentRag?.provider === AiProvider.OPENAI ? preparedDocumentRag : undefined,
+            );
+            return;
+        case AiProvider.OPENAI_COMPATIBLE:
+            await runOpenAiCompatible(
+                options.msg,
+                prepared.chatMessages as OpenAIChatMessage[],
+                streamMessage,
+                signal,
+                options.stream ?? true,
+                options.msg,
+                config,
+                prepared.toolContext,
+                downloads,
+                preparedDocumentRag?.provider === AiProvider.OPENAI_COMPATIBLE ? preparedDocumentRag : undefined,
             );
             return;
         case AiProvider.OLLAMA:
@@ -162,10 +179,11 @@ async function synthesizeResponseIfRequested(params: {
         await sendSpeechChatAction(options.msg, "record_voice").catch(logError);
         const speed = 1;
         const synthesisStartedAt = Date.now();
+        const speechProvider = isOpenAiFamilyProvider(options.provider) ? options.provider : AiProvider.OPENAI;
         const runtimeConfig = options.useUserProviderInstanceConfig === false
             ? undefined
-            : await resolveAiProviderInstanceRuntimeConfigForProvider(options.msg.from?.id, AiProvider.OPENAI);
-        const speech = await synthesizeSpeech({provider: AiProvider.OPENAI, text, speed, runtimeConfig});
+            : await resolveAiProviderInstanceRuntimeConfigForProvider(options.msg.from?.id, speechProvider);
+        const speech = await synthesizeSpeech({provider: speechProvider, text, speed, runtimeConfig});
         aiLog("info", "text_to_speech.synthesized", {
             requestId: options.requestId,
             provider: providerName(speech.provider),
@@ -231,7 +249,8 @@ async function decideAutoVoiceResponse(params: {
     options: UnifiedRunOptions;
     text: string;
 }): Promise<AutoVoiceDecision> {
-    const target = resolveAiRuntimeTarget(AiProvider.OPENAI, "chat");
+    const provider = isOpenAiFamilyProvider(params.options.provider) ? params.options.provider : AiProvider.OPENAI;
+    const target = resolveAiRuntimeTarget(provider, "chat");
     const openAi = createOpenAiClient(target);
     const response = await openAi.chat.completions.create({
         model: target.model,
@@ -305,7 +324,7 @@ export async function runUnifiedAiResponsePipeline(params: {
             async run() {
                 const availableTools = adapter.rankTools(config, {
                     forCreator: options.msg.from?.id === Environment.CREATOR_ID,
-                    vectorStoreIds: prepared.preparedDocumentRag?.provider === AiProvider.OPENAI
+                    vectorStoreIds: prepared.preparedDocumentRag?.provider === AiProvider.OPENAI || prepared.preparedDocumentRag?.provider === AiProvider.OPENAI_COMPATIBLE
                         ? prepared.preparedDocumentRag.vectorStoreIds
                         : [],
                 });
