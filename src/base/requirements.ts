@@ -1,4 +1,4 @@
-import {Requirement} from "./requirement";
+import {Requirement} from "./requirement.js";
 
 export class Requirements {
     requirements: Requirement[] = [];

@@ -1,5 +1,5 @@
-import type {StoredAttachment} from "./stored-attachment";
-import type {PipelineAuditEvent} from "../ai/user-request-pipeline";
+import type {StoredAttachment} from "./stored-attachment.js";
+import type {PipelineAuditEvent} from "../ai/user-request-pipeline/types.js";
 
 export type StoredMessage = {
     chatId: number;

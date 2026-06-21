@@ -1,5 +1,5 @@
 import type {InlineKeyboardMarkup, Message, ParseMode} from "typescript-telegram-bot-api";
-import type {LinkPreviewOptions, MessageEntity} from "typescript-telegram-bot-api/dist/types";
+import type {LinkPreviewOptions, MessageEntity} from "typescript-telegram-bot-api";
 
 export type EditOptions = ({
     message: Message

@@ -1,4 +1,4 @@
-import type {AiProvider} from "./ai-provider";
+import type {AiProvider} from "./ai-provider.js";
 
 export type StoredAiRequestStatus = "running" | "succeeded" | "failed" | "aborted";
 

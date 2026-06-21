@@ -1,5 +1,5 @@
-import type {AiProvider} from "./ai-provider";
-import type {UserTier} from "../common/user-ai-settings";
+import type {AiProvider} from "./ai-provider.js";
+import type {UserTier} from "../common/user-ai-settings.js";
 
 export type StoredAiProviderInstance = {
     id: number;

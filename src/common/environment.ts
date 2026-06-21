@@ -4,7 +4,7 @@ import path from "node:path";
 import {parse as parseDotEnv} from "dotenv";
 import {z} from "zod";
 import {appLogger} from "../logging/logger.js";
-import type {BoundaryValue, ErrorLike} from "./boundary-types";
+import type {BoundaryValue, ErrorLike} from "./boundary-types.js";
 
 import type {Answers} from "../model/answers.js";
 import {AiProvider} from "../model/ai-provider.js";
@@ -259,6 +259,20 @@ const RuntimeEnvSchema = z.object({
     OPENAI_ENABLE_CODE_INTERPRETER: booleanWithDefaultSchema(true),
     OPENAI_ENABLE_IMAGE_GENERATION: booleanWithDefaultSchema(true),
     OPENAI_ENABLE_WEB_SEARCH: booleanWithDefaultSchema(true),
+
+    OPENAI_COMPATIBLE_BASE_URL: optionalStringSchema,
+    OPENAI_COMPATIBLE_API_KEY: optionalStringSchema,
+    OPENAI_COMPATIBLE_MODEL: stringWithDefaultSchema("gpt-4.1-nano"),
+    OPENAI_COMPATIBLE_IMAGE_MODEL: stringWithDefaultSchema("gpt-image-1-mini"),
+    OPENAI_COMPATIBLE_TRANSCRIPTION_MODEL: stringWithDefaultSchema("gpt-4o-mini-transcribe"),
+    OPENAI_COMPATIBLE_TTS_MODEL: stringWithDefaultSchema("gpt-4o-mini-tts"),
+    OPENAI_COMPATIBLE_TTS_VOICE: stringWithDefaultSchema("alloy"),
+    OPENAI_COMPATIBLE_TTS_INSTRUCTIONS: optionalStringSchema,
+    OPENAI_COMPATIBLE_MAX_CONCURRENT_REQUESTS: positiveIntWithDefaultSchema(3),
+    OPENAI_COMPATIBLE_ENABLE_FILE_SEARCH: booleanWithDefaultSchema(true),
+    OPENAI_COMPATIBLE_ENABLE_CODE_INTERPRETER: booleanWithDefaultSchema(true),
+    OPENAI_COMPATIBLE_ENABLE_IMAGE_GENERATION: booleanWithDefaultSchema(true),
+    OPENAI_COMPATIBLE_ENABLE_WEB_SEARCH: booleanWithDefaultSchema(true),
 });
 
 type StartupEnv = z.infer<typeof StartupEnvSchema>;
@@ -362,6 +376,20 @@ export class Environment {
     static OPENAI_ENABLE_CODE_INTERPRETER: boolean = true;
     static OPENAI_ENABLE_IMAGE_GENERATION: boolean = true;
     static OPENAI_ENABLE_WEB_SEARCH: boolean = true;
+
+    static OPENAI_COMPATIBLE_BASE_URL?: string;
+    static OPENAI_COMPATIBLE_API_KEY?: string;
+    static OPENAI_COMPATIBLE_MODEL: string = "";
+    static OPENAI_COMPATIBLE_IMAGE_MODEL: string = "";
+    static OPENAI_COMPATIBLE_TRANSCRIPTION_MODEL: string = "";
+    static OPENAI_COMPATIBLE_TTS_MODEL: string = "";
+    static OPENAI_COMPATIBLE_TTS_VOICE: string = "";
+    static OPENAI_COMPATIBLE_TTS_INSTRUCTIONS?: string;
+    static OPENAI_COMPATIBLE_MAX_CONCURRENT_REQUESTS: number = 0;
+    static OPENAI_COMPATIBLE_ENABLE_FILE_SEARCH: boolean = true;
+    static OPENAI_COMPATIBLE_ENABLE_CODE_INTERPRETER: boolean = true;
+    static OPENAI_COMPATIBLE_ENABLE_IMAGE_GENERATION: boolean = true;
+    static OPENAI_COMPATIBLE_ENABLE_WEB_SEARCH: boolean = true;
 
     static get databaseSummaryText(): string {
         if (this.DB_KIND === "postgres") {
@@ -1834,6 +1862,8 @@ export class Environment {
                 return Environment.MISTRAL_MAX_CONCURRENT_REQUESTS;
             case AiProvider.OPENAI:
                 return Environment.OPENAI_MAX_CONCURRENT_REQUESTS;
+            case AiProvider.OPENAI_COMPATIBLE:
+                return Environment.OPENAI_COMPATIBLE_MAX_CONCURRENT_REQUESTS;
         }
     }
 
@@ -2026,6 +2056,20 @@ export class Environment {
         Environment.OPENAI_ENABLE_CODE_INTERPRETER = env.OPENAI_ENABLE_CODE_INTERPRETER;
         Environment.OPENAI_ENABLE_IMAGE_GENERATION = env.OPENAI_ENABLE_IMAGE_GENERATION;
         Environment.OPENAI_ENABLE_WEB_SEARCH = env.OPENAI_ENABLE_WEB_SEARCH;
+
+        Environment.OPENAI_COMPATIBLE_BASE_URL = env.OPENAI_COMPATIBLE_BASE_URL;
+        Environment.OPENAI_COMPATIBLE_API_KEY = env.OPENAI_COMPATIBLE_API_KEY;
+        Environment.OPENAI_COMPATIBLE_MODEL = env.OPENAI_COMPATIBLE_MODEL;
+        Environment.OPENAI_COMPATIBLE_IMAGE_MODEL = env.OPENAI_COMPATIBLE_IMAGE_MODEL;
+        Environment.OPENAI_COMPATIBLE_TRANSCRIPTION_MODEL = env.OPENAI_COMPATIBLE_TRANSCRIPTION_MODEL;
+        Environment.OPENAI_COMPATIBLE_TTS_MODEL = env.OPENAI_COMPATIBLE_TTS_MODEL;
+        Environment.OPENAI_COMPATIBLE_TTS_VOICE = env.OPENAI_COMPATIBLE_TTS_VOICE;
+        Environment.OPENAI_COMPATIBLE_TTS_INSTRUCTIONS = env.OPENAI_COMPATIBLE_TTS_INSTRUCTIONS;
+        Environment.OPENAI_COMPATIBLE_MAX_CONCURRENT_REQUESTS = env.OPENAI_COMPATIBLE_MAX_CONCURRENT_REQUESTS;
+        Environment.OPENAI_COMPATIBLE_ENABLE_FILE_SEARCH = env.OPENAI_COMPATIBLE_ENABLE_FILE_SEARCH;
+        Environment.OPENAI_COMPATIBLE_ENABLE_CODE_INTERPRETER = env.OPENAI_COMPATIBLE_ENABLE_CODE_INTERPRETER;
+        Environment.OPENAI_COMPATIBLE_ENABLE_IMAGE_GENERATION = env.OPENAI_COMPATIBLE_ENABLE_IMAGE_GENERATION;
+        Environment.OPENAI_COMPATIBLE_ENABLE_WEB_SEARCH = env.OPENAI_COMPATIBLE_ENABLE_WEB_SEARCH;
     }
 
     static load(): void {

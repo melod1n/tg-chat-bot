@@ -1,4 +1,4 @@
-import {Command} from "./command";
+import {Command} from "./command.js";
 
 export abstract class ChatCommand extends Command {
 }

@@ -1,5 +1,5 @@
 import type {Message} from "typescript-telegram-bot-api";
-import type {Requirements} from "./requirements";
+import type {Requirements} from "./requirements.js";
 
 export type ArgsMode = "none" | "optional" | "required";
 

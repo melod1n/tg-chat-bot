@@ -1,5 +1,5 @@
 import type {InlineKeyboardMarkup, Message, ParseMode} from "typescript-telegram-bot-api";
-import type {ForceReply, LinkPreviewOptions, MessageEntity, ReplyKeyboardMarkup, ReplyKeyboardRemove, ReplyParameters, SuggestedPostParameters} from "typescript-telegram-bot-api/dist/types";
+import type {ForceReply, LinkPreviewOptions, MessageEntity, ReplyKeyboardMarkup, ReplyKeyboardRemove, ReplyParameters, SuggestedPostParameters} from "typescript-telegram-bot-api";
 
 export type SendOptions = ({
     message: Message
