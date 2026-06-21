@@ -910,7 +910,8 @@ export async function collectTextMessages(
         includePythonToolPrompt,
     );
 
-    return serializeConversationSnapshot(snapshot, provider, Environment.USE_NAMES_IN_PROMPT);
+    const includeNames = Environment.USE_NAMES_IN_PROMPT && msg.chat.type !== "private";
+    return serializeConversationSnapshot(snapshot, provider, includeNames);
 }
 
 export async function transcribeAudioIfNeeded(provider: AiProvider, userId: number | undefined, downloads: AiDownloadedFile[], message: TelegramStreamMessage, signal: AbortSignal, useUserProviderInstanceConfig: boolean = true): Promise<string> {
