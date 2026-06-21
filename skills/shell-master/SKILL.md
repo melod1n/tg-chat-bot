@@ -8,6 +8,11 @@ triggers:
   - command
   - execute
   - run command
+  - выполни
+  - курл
+  - команда
+  - терминал
+  - шелл
   - code interpreter
 tools:
   - shell_execute
