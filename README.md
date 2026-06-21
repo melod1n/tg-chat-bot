@@ -1,12 +1,12 @@
 # Telegram Chat Bot
 
-Bot for Telegram with a lot of commands and AI (Ollama/Mistral/OpenAI) written in TypeScript + NodeJS/Bun runtime + SQLite/PostgreSQL/in-memory storage
+Bot for Telegram with a lot of commands and AI (Ollama/Mistral/OpenAI/OpenAI-compatible) written in TypeScript + NodeJS/Bun runtime + SQLite/PostgreSQL/in-memory storage
 
 ## Quick Start
 
 ```bash
 cp .env.example .env
-# Edit .env: add BOT_TOKEN, CREATOR_ID and configure optional AI models (MISTRAL_API_KEY, OPENAI_API_KEY, OLLAMA_ADDRESS)
+# Edit .env: add BOT_TOKEN, CREATOR_ID and configure optional AI models (MISTRAL_API_KEY, OPENAI_API_KEY, OPENAI_COMPATIBLE_API_KEY, OLLAMA_ADDRESS)
 # Optional: set DATABASE_URL to postgres://... for PostgreSQL or :memory: for ephemeral SQLite.
 # Optional: set DATA_PATH if you want to override the default local storage directory.
 ```
@@ -55,12 +55,16 @@ Tool ranker fallback is configurable via `TOOL_RANKER_FALLBACK_POLICY`:
 
 The default is `ALL_TOOLS`.
 
-OpenAI extra tools can be toggled via `.env`:
+OpenAI-family extra tools can be toggled via `.env`:
 
 - `OPENAI_ENABLE_FILE_SEARCH`
 - `OPENAI_ENABLE_CODE_INTERPRETER`
 - `OPENAI_ENABLE_IMAGE_GENERATION`
 - `OPENAI_ENABLE_WEB_SEARCH`
+- `OPENAI_COMPATIBLE_ENABLE_FILE_SEARCH`
+- `OPENAI_COMPATIBLE_ENABLE_CODE_INTERPRETER`
+- `OPENAI_COMPATIBLE_ENABLE_IMAGE_GENERATION`
+- `OPENAI_COMPATIBLE_ENABLE_WEB_SEARCH`
 
 **With Docker Compose:**
 ```bash
@@ -88,7 +92,7 @@ docker run -d --env-file .env -v $(pwd)/data:/config/data tg-bot-bun
 
 ## Features
 
-- AI chat (Mistral, Ollama, OpenAI)
+- AI chat (Mistral, Ollama, OpenAI, OpenAI-compatible)
 - Local document RAG for Ollama without third-party providers
 - Custom answers and commands
 - Admin management
