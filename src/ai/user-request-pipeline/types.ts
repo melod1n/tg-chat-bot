@@ -1,10 +1,10 @@
-import type {AiProvider} from "../../model/ai-provider";
-import type {StoredAttachmentKind} from "../../model/stored-attachment";
+import type {AiProvider} from "../../model/ai-provider.js";
+import type {StoredAttachmentKind} from "../../model/stored-attachment.js";
 import type {
     UserAiImageOutputMode,
     UserAiResponseLanguage,
     UserAiVoiceMode,
-} from "../../common/user-ai-settings";
+} from "../../common/user-ai-settings.js";
 
 export const PIPELINE_ATTACHMENT_LIMIT_BYTES = 50 * 1024 * 1024;
 

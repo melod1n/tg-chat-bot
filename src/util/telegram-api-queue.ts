@@ -11,8 +11,8 @@
  * queue always honors `parameters.retry_after` and requeues the task.
  */
 
-import {appLogger} from "../logging/logger";
-import type {BoundaryValue} from "../common/boundary-types";
+import {appLogger} from "../logging/logger.js";
+import type {BoundaryValue} from "../common/boundary-types.js";
 
 const logger = appLogger.child("telegram-api-queue");
 
@@ -243,6 +243,74 @@ function extractErrorMessage(error: BoundaryValue): string {
     ]);
     return message ?? "";
 }
+
+function redactTelegramApiUrl(value: string): string {
+    return value.replace(/(\/bot)[^/?#]+(?=\/|$)/gi, "$1<redacted>");
+}
+
+function sanitizeTelegramApiString(value: string, maxLength = 240): string {
+    const redacted = redactTelegramApiUrl(value);
+    if (redacted.length <= maxLength) return redacted;
+    return `${redacted.slice(0, maxLength)}… (+${redacted.length - maxLength} chars)`;
+}
+
+function isSafeHeaderKey(key: string): boolean {
+    const normalized = key.toLowerCase();
+    return !normalized.includes("authorization")
+        && !normalized.includes("token")
+        && !normalized.includes("secret")
+        && !normalized.includes("password")
+        && !normalized.includes("cookie")
+        && !normalized.includes("session")
+        && !normalized.includes("apikey")
+        && !normalized.includes("api_key");
+}
+
+function sanitizeHeaders(value: BoundaryValue, maxEntries = 8): Record<string, string> | undefined {
+    if (!isRecord(value)) return undefined;
+
+    const headers: Record<string, string> = {};
+    for (const [key, headerValue] of Object.entries(value)) {
+        if (!isSafeHeaderKey(key)) continue;
+        if (typeof headerValue === "string") {
+            headers[key] = sanitizeTelegramApiString(headerValue, 160);
+        } else if (typeof headerValue === "number" || typeof headerValue === "boolean") {
+            headers[key] = String(headerValue);
+        }
+
+        if (Object.keys(headers).length >= maxEntries) break;
+    }
+
+    return Object.keys(headers).length > 0 ? headers : undefined;
+}
+
+function summarizeTelegramApiBody(value: BoundaryValue): BoundaryValue | undefined {
+    if (typeof value === "string") return sanitizeTelegramApiString(value, 200);
+    if (typeof value === "number" || typeof value === "boolean" || value === null) return value;
+    if (!isRecord(value)) return undefined;
+
+    const summary: Record<string, BoundaryValue> = {};
+
+    const ok = readPath(value, ["ok"]);
+    if (typeof ok === "boolean") summary.ok = ok;
+
+    const errorCode = readNumber(value, [["error_code"], ["errorCode"]]);
+    if (errorCode !== undefined) summary.error_code = errorCode;
+
+    const description = readString(value, [["description"], ["message"]]);
+    if (description) summary.description = sanitizeTelegramApiString(description, 200);
+
+    const retryAfter = readNumber(value, [["parameters", "retry_after"], ["response", "parameters", "retry_after"]]);
+    if (retryAfter !== undefined) summary.retry_after = retryAfter;
+
+    const migrateToChatId = readPath(value, ["parameters", "migrate_to_chat_id"]);
+    if (typeof migrateToChatId === "number" || typeof migrateToChatId === "string") {
+        summary.migrate_to_chat_id = migrateToChatId;
+    }
+
+    return Object.keys(summary).length > 0 ? summary : undefined;
+}
+
 
 function isTelegramTooManyRequests(error: BoundaryValue): boolean {
     return extractStatusCode(error) === 429 || /too many requests|retry after/i.test(extractErrorMessage(error));

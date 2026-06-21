@@ -1,7 +1,7 @@
 import {createHash} from "node:crypto";
-import {DatabaseManager} from "../db/database-manager";
-import type {RequestAuditDbRow} from "../db/db-types";
-import type {PipelineAuditEvent} from "../ai/user-request-pipeline";
+import {DatabaseManager} from "../db/database-manager.js";
+import type {RequestAuditDbRow} from "../db/db-types.js";
+import type {PipelineAuditEvent} from "../ai/user-request-pipeline/types.js";
 
 function hashId(parts: Array<string | number | null | undefined>): string {
     return createHash("sha256").update(parts.map(part => part === null || part === undefined ? "" : String(part)).join("\u0000")).digest("hex");

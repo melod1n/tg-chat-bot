@@ -1,6 +1,6 @@
-import {DatabaseManager} from "../db/database-manager";
-import type {AiRequestDbRow} from "../db/db-types";
-import type {StoredAiRequest} from "../model/stored-ai-request";
+import {DatabaseManager} from "../db/database-manager.js";
+import type {AiRequestDbRow} from "../db/db-types.js";
+import type {StoredAiRequest} from "../model/stored-ai-request.js";
 
 function toDbRow(request: StoredAiRequest): AiRequestDbRow {
     return {

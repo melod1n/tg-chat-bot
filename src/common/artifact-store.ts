@@ -1,8 +1,8 @@
 import {createHash} from "node:crypto";
-import {DatabaseManager} from "../db/database-manager";
-import type {ArtifactDbRow} from "../db/db-types";
-import type {StoredAttachment} from "../model/stored-attachment";
-import type {PipelineArtifactKind} from "../ai/user-request-pipeline";
+import {DatabaseManager} from "../db/database-manager.js";
+import type {ArtifactDbRow} from "../db/db-types.js";
+import type {StoredAttachment} from "../model/stored-attachment.js";
+import type {PipelineArtifactKind} from "../ai/user-request-pipeline/types.js";
 
 export type StoredArtifactRecord = {
     id: string;

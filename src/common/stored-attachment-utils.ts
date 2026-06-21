@@ -1,7 +1,7 @@
 import path from "node:path";
-import {Environment} from "./environment";
-import type {StoredAttachment} from "../model/stored-attachment";
-export {filterUserVisibleStoredAttachments} from "./attachment-visibility";
+import {Environment} from "./environment.js";
+import type {StoredAttachment} from "../model/stored-attachment.js";
+export {filterUserVisibleStoredAttachments} from "./attachment-visibility.js";
 
 export function photoCachePathForUniqueId(uniqueId: string): string {
     return path.join(Environment.DATA_PATH, "cache", "photo", `${uniqueId}.jpg`);

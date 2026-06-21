@@ -1,7 +1,7 @@
 import {exec} from "node:child_process";
 import {promisify} from "node:util";
-import {appLogger} from "../logging/logger";
-import type {ErrorLike} from "../common/boundary-types";
+import {appLogger} from "../logging/logger.js";
+import type {ErrorLike} from "../common/boundary-types.js";
 
 const execAsync = promisify(exec);
 const logger = appLogger.child("shell-command-runner");

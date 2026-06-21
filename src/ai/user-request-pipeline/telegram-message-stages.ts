@@ -1,20 +1,20 @@
 import type {Message} from "typescript-telegram-bot-api";
-import {AiProvider} from "../../model/ai-provider";
-import type {StoredMessage} from "../../model/stored-message";
-import type {StoredAttachment} from "../../model/stored-attachment";
-import {MessageStore} from "../../common/message-store";
-import {Environment} from "../../common/environment";
+import {AiProvider} from "../../model/ai-provider.js";
+import type {StoredMessage} from "../../model/stored-message.js";
+import type {StoredAttachment} from "../../model/stored-attachment.js";
+import {MessageStore} from "../../common/message-store.js";
+import {Environment} from "../../common/environment.js";
 import {
     DEFAULT_AI_IMAGE_OUTPUT_MODE,
     DEFAULT_AI_RESPONSE_LANGUAGE,
     DEFAULT_AI_VOICE_MODE,
-} from "../../common/user-ai-settings";
-import {cacheMessageAttachmentsWithRejections, collectTelegramAttachmentDescriptors} from "../telegram-attachments";
-import type {RejectedTelegramAttachment} from "../telegram-attachments";
-import {PIPELINE_ATTACHMENT_LIMIT_BYTES} from "./types";
-import type {PersistentAttachment, UserRequestPipelineState} from "./types";
-import {UserRequestPipeline} from "./pipeline";
-import type {UserRequestPipelineStage} from "./types";
+} from "../../common/user-ai-settings.js";
+import {cacheMessageAttachmentsWithRejections, collectTelegramAttachmentDescriptors} from "../telegram-attachments.js";
+import type {RejectedTelegramAttachment} from "../telegram-attachments.js";
+import {PIPELINE_ATTACHMENT_LIMIT_BYTES} from "./types.js";
+import type {PersistentAttachment, UserRequestPipelineState} from "./types.js";
+import {UserRequestPipeline} from "./pipeline.js";
+import type {UserRequestPipelineStage} from "./types.js";
 
 type TelegramMessageAttachmentPipelineResult = {
     state: UserRequestPipelineState;

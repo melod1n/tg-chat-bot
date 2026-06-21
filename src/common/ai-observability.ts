@@ -1,4 +1,4 @@
-import type {PipelineFallbackAction} from "../ai/user-request-pipeline";
+import type {PipelineFallbackAction} from "../ai/user-request-pipeline/types.js";
 import type {StoredAiRequestStatus} from "../model/stored-ai-request.js";
 
 type CounterSnapshot = {

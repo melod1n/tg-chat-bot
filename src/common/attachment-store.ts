@@ -1,6 +1,6 @@
-import {DatabaseManager} from "../db/database-manager";
-import type {AttachmentDbRow} from "../db/db-types";
-import type {StoredAttachment} from "../model/stored-attachment";
+import {DatabaseManager} from "../db/database-manager.js";
+import type {AttachmentDbRow} from "../db/db-types.js";
+import type {StoredAttachment} from "../model/stored-attachment.js";
 
 function toAttachmentRow(input: {
     messageChatId: number;
