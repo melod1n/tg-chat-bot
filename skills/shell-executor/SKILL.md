@@ -1,5 +1,5 @@
 ---
-name: shell-master
+name: shell-executor
 description: Expert guide for using shell_execute tool — real shell commands vs sandboxed code interpreter
 triggers:
   - shell
