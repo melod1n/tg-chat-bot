@@ -1,9 +1,11 @@
 import type {User} from "typescript-telegram-bot-api";
-import {userDao} from "../index";
-import type {StoredUser} from "../model/stored-user";
-import {getLruMapValue, setLruMapValue} from "../util/lru-map";
+import type {StoredUser} from "../model/stored-user.js";
+import {getLruMapValue, setLruMapValue} from "../util/lru-map.js";
+import {UserDao} from "../db/user-dao.js";
 
 const USER_CACHE_MAX_ENTRIES = 5_000;
+
+const userDao = new UserDao();
 
 export class UserStore {
     private static map = new Map<number, StoredUser>();

@@ -1,14 +1,16 @@
 import fs from "node:fs";
-import type {StoredMessage} from "../model/stored-message";
+import type {StoredMessage} from "../model/stored-message.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {extractTextMessage, getPhotoMaxSize, isStoredMessage} from "../util/utils";
-import {messageDao} from "../index";
-import {KeyedAsyncLock} from "../util/async-lock";
-import {setLruMapValue} from "../util/lru-map";
-import {createStoredImageAttachment} from "./stored-attachment-utils";
-import type {StoredAttachment} from "../model/stored-attachment";
+import {extractTextMessage, getPhotoMaxSize, isStoredMessage} from "../util/utils.js";
+import {KeyedAsyncLock} from "../util/async-lock.js";
+import {setLruMapValue} from "../util/lru-map.js";
+import {createStoredImageAttachment} from "./stored-attachment-utils.js";
+import type {StoredAttachment} from "../model/stored-attachment.js";
+import {MessageDao} from "../db/message-dao.js";
 
 const MESSAGE_CACHE_MAX_ENTRIES = 10_000;
+
+export const messageDao = new MessageDao();
 
 function hasExistingGeneratedImageAttachment(attachments: StoredAttachment[] | null | undefined): boolean {
     return attachments?.some(attachment => attachment.kind === "image"
@@ -43,15 +45,15 @@ export class MessageStore {
             fromId: <number>m.from?.id,
             text: extractTextMessage(m),
             quoteText: m.quote?.text,
-                date: m.date ?? 0,
-                deletedByBotAt: undefined,
-                attachments: shouldSynthesizePhotoAttachment ? [createStoredImageAttachment({
-                    fileId: maxSize.file_id,
-                    fileUniqueId: maxSize.file_unique_id,
-                    fileName: `${maxSize.file_unique_id || maxSize.file_id}.jpg`,
-                })] : undefined,
-                pipelineAudit: undefined,
-            };
+            date: m.date ?? 0,
+            deletedByBotAt: undefined,
+            attachments: shouldSynthesizePhotoAttachment ? [createStoredImageAttachment({
+                fileId: maxSize.file_id,
+                fileUniqueId: maxSize.file_unique_id,
+                fileName: `${maxSize.file_unique_id || maxSize.file_id}.jpg`,
+            })] : undefined,
+            pipelineAudit: undefined,
+        };
 
         const key = this.key(msg.chatId, msg.id);
         return this.locks.runExclusive(key, async () => {

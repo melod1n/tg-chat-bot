@@ -1,10 +1,10 @@
-import {DatabaseManager} from "./database-manager";
-import type {StoredMessage} from "../model/stored-message";
-import {Dao} from "../base/dao";
-import {appLogger} from "../logging/logger";
-import type {StoredAttachment} from "../model/stored-attachment";
-import type {MessageDbRow} from "./db-types";
-import type {PipelineAuditEvent} from "../ai/user-request-pipeline";
+import {DatabaseManager} from "./database-manager.js";
+import type {StoredMessage} from "../model/stored-message.js";
+import {Dao} from "../base/dao.js";
+import {appLogger} from "../logging/logger.js";
+import type {StoredAttachment} from "../model/stored-attachment.js";
+import type {MessageDbRow} from "./db-types.js";
+import type {PipelineAuditEvent} from "../ai/user-request-pipeline/types.js";
 
 export class MessageDao extends Dao<StoredMessage, {chatId: number; id: number}, {chatId: number; ids: number[]}, MessageDbRow[]> {
 

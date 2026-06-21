@@ -1,10 +1,10 @@
 import "dotenv/config";
+import type {LogDetails} from "./logging/logger.js";
 import {appLogger} from "./logging/logger.js";
 import {Environment} from "./common/environment.js";
-import {TelegramBot} from "typescript-telegram-bot-api";
 import type {BotCommand, User} from "typescript-telegram-bot-api";
+import {TelegramBot} from "typescript-telegram-bot-api";
 import type {Command} from "./base/command.js";
-import type {LogDetails} from "./logging/logger.js";
 import {
     initSystemSpecs,
     logError,
@@ -45,9 +45,7 @@ import {Distort} from "./commands/distort.js";
 import {Dice} from "./commands/dice.js";
 import {Unban} from "./commands/unban.js";
 import {Title} from "./commands/title.js";
-import {MessageDao} from "./db/message-dao.js";
 import {DatabaseManager} from "./db/database-manager.js";
-import {UserDao} from "./db/user-dao.js";
 import {UserStore} from "./common/user-store.js";
 import type {CallbackCommand} from "./base/callback-command.js";
 import {AiCancel} from "./callback_commands/ai-cancel.js";
@@ -85,9 +83,6 @@ process.setUncaughtExceptionCaptureCallback(logError);
 
 Environment.load();
 DatabaseManager.init();
-
-export const messageDao = new MessageDao();
-export const userDao = new UserDao();
 
 export const bot = new TelegramBot({botToken: Environment.BOT_TOKEN, testEnvironment: Environment.TEST_ENVIRONMENT});
 export let botUser: User;
@@ -315,7 +310,10 @@ async function main() {
             measureStartupStep("read_data", () => readData()),
             measureStartupStep("retrieve_answers", () => retrieveAnswers()),
             measureStartupStep("bot.getMe", () => bot.getMe()),
-            measureStartupStep("bot.setMyCommands", () => bot.setMyCommands({commands: cmds, scope: {type: "default"}})),
+            measureStartupStep("bot.setMyCommands", () => bot.setMyCommands({
+                commands: cmds,
+                scope: {type: "default"}
+            })),
         ]
     ));
     botUser = me;

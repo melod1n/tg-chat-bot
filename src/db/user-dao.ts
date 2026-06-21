@@ -1,10 +1,10 @@
-import type {StoredUser} from "../model/stored-user";
-import {Dao} from "../base/dao";
-import {appLogger} from "../logging/logger";
-import {DatabaseManager} from "./database-manager";
+import type {StoredUser} from "../model/stored-user.js";
+import {Dao} from "../base/dao.js";
+import {appLogger} from "../logging/logger.js";
+import {DatabaseManager} from "./database-manager.js";
 import type {User} from "typescript-telegram-bot-api";
-import {boolToInt} from "../util/utils";
-import type {UserDbRow} from "./db-types";
+import {boolToInt} from "../util/utils.js";
+import type {UserDbRow} from "./db-types.js";
 
 export class UserDao extends Dao<StoredUser, {id: number}, {ids: number[]}, UserDbRow | UserDbRow[]> {
 
