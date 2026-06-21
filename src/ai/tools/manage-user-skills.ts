@@ -1,6 +1,7 @@
 import path from "node:path";
 import {mkdir, readFile, writeFile, unlink, readdir, stat} from "node:fs/promises";
 import {Environment} from "../../common/environment.js";
+import {parseFrontmatter} from "../../common/yaml-utils.js";
 import {skillRegistry} from "../../skills/registry.js";
 import {skillContext} from "../../skills/context.js";
 import {asNonEmptyString} from "./utils.js";
@@ -18,34 +19,6 @@ function validateSkillName(name: string): boolean {
     return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(name);
 }
 
-function parseFrontmatter(raw: string): { frontmatter: SkillFrontmatter; content: string } | null {
-    const parts = raw.split("---");
-    if (parts.length < 3) return null;
-    const yamlBlock = parts[1]!;
-    const content = parts.slice(2).join("---").trim();
-    
-    const fm: any = {};
-    let currentArrayKey: string | null = null;
-    for (const line of yamlBlock.split("\n")) {
-        const t = line.trim();
-        if (!t || t.startsWith("#")) continue;
-        const arrMatch = /^\s*-\s+(.+)/.exec(line);
-        if (arrMatch && currentArrayKey) {
-            if (!Array.isArray(fm[currentArrayKey])) fm[currentArrayKey] = [];
-            fm[currentArrayKey].push(arrMatch[1]!.trim());
-            continue;
-        }
-        currentArrayKey = null;
-        const kv = /^([a-zA-Z_]+)\s*:\s*(.*)/.exec(t);
-        if (kv) {
-            fm[kv[1]!] = kv[2]!.trim() || [];
-            if (!kv[2]!.trim()) currentArrayKey = kv[1]!;
-        }
-    }
-    if (!fm.name || !fm.description) return null;
-    return { frontmatter: fm as SkillFrontmatter, content };
-}
-
 async function readSkillFile(userId: number, name: string): Promise<LoadedSkill | null> {
     const dir = getUserSkillsDir(userId);
 
@@ -56,7 +29,7 @@ async function readSkillFile(userId: number, name: string): Promise<LoadedSkill 
         if (fileStat.isFile()) {
             const raw = await readFile(newPath, "utf-8");
             const parsed = parseFrontmatter(raw);
-            if (parsed) return { frontmatter: parsed.frontmatter, content: parsed.content, path: newPath, tools: parsed.frontmatter.tools ?? [] };
+            if (parsed) return { frontmatter: parsed.frontmatter as unknown as SkillFrontmatter, content: parsed.content, path: newPath, tools: (parsed.frontmatter.tools as string[]) ?? [] };
         }
     } catch { /* fall through */ }
 
@@ -67,7 +40,7 @@ async function readSkillFile(userId: number, name: string): Promise<LoadedSkill 
         if (fileStat.isFile()) {
             const raw = await readFile(oldPath, "utf-8");
             const parsed = parseFrontmatter(raw);
-            if (parsed) return { frontmatter: parsed.frontmatter, content: parsed.content, path: oldPath, tools: parsed.frontmatter.tools ?? [] };
+            if (parsed) return { frontmatter: parsed.frontmatter as unknown as SkillFrontmatter, content: parsed.content, path: oldPath, tools: (parsed.frontmatter.tools as string[]) ?? [] };
         }
     } catch { /* fall through */ }
 
@@ -78,7 +51,7 @@ async function readSkillFile(userId: number, name: string): Promise<LoadedSkill 
         if (fileStat.isFile()) {
             const raw = await readFile(systemPath, "utf-8");
             const parsed = parseFrontmatter(raw);
-            if (parsed) return { frontmatter: parsed.frontmatter, content: parsed.content, path: systemPath, tools: parsed.frontmatter.tools ?? [] };
+            if (parsed) return { frontmatter: parsed.frontmatter as unknown as SkillFrontmatter, content: parsed.content, path: systemPath, tools: (parsed.frontmatter.tools as string[]) ?? [] };
         }
     } catch { /* fall through */ }
 
@@ -186,7 +159,7 @@ export async function manageUserSkills(args?: AiJsonObject): Promise<AiJsonValue
                         try {
                             const raw = await readFile(skillMdPath, "utf-8");
                             const parsed = parseFrontmatter(raw);
-                            skills.push({ name: skillName, description: parsed?.frontmatter.description ?? "", level: "system" });
+                            skills.push({ name: skillName, description: (parsed?.frontmatter.description as string) ?? "", level: "system" });
                         } catch { /* skip malformed system skill */ }
                     } catch { /* skip */ }
                 }

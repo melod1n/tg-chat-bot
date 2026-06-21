@@ -1,57 +1,7 @@
 import {readdir, readFile} from "node:fs/promises";
 import {join, resolve, sep} from "node:path";
+import {parseFrontmatter} from "../common/yaml-utils.js";
 import type {LoadedSkill, SkillFrontmatter} from "./types.js";
-
-function parseFrontmatter(raw: string): {
-    frontmatter: SkillFrontmatter;
-    content: string;
-} | null {
-    const parts = raw.split("---");
-    if (parts.length < 3) return null;
-
-    const yamlBlock = parts[1]!;
-    const content = parts.slice(2).join("---").trim();
-    const frontmatter = parseYaml(yamlBlock);
-    if (!frontmatter.name || !frontmatter.description) return null;
-
-    return {frontmatter: frontmatter as SkillFrontmatter, content};
-}
-
-function parseYaml(yaml: string): Partial<SkillFrontmatter> {
-    const result: Partial<SkillFrontmatter> = {};
-    const lines = yaml.split("\n");
-    let currentArrayKey: string | null = null;
-
-    for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith("#")) continue;
-
-        const arrayMatch = /^\s*-\s+(.+)/.exec(line);
-        if (arrayMatch && currentArrayKey) {
-            const existing = result[currentArrayKey as keyof SkillFrontmatter];
-            if (!Array.isArray(existing)) {
-                (result as Record<string, unknown>)[currentArrayKey] = [];
-            }
-            const arr = result[currentArrayKey as keyof SkillFrontmatter];
-            if (Array.isArray(arr)) {
-                arr.push(arrayMatch[1]!.trim());
-            }
-            continue;
-        }
-
-        currentArrayKey = null;
-
-        const keyValueMatch = /^([a-zA-Z_]+)\s*:\s*(.*)/.exec(trimmed);
-        if (keyValueMatch) {
-            const key = keyValueMatch[1]!;
-            const value = keyValueMatch[2]!.trim();
-            (result as Record<string, unknown>)[key] = value;
-            currentArrayKey = key;
-        }
-    }
-
-    return result;
-}
 
 export class SkillLoader {
     async loadAll(skillsDir: string): Promise<LoadedSkill[]> {
@@ -84,10 +34,10 @@ export class SkillLoader {
                     continue;
                 }
                 skills.push({
-                    frontmatter: parsed.frontmatter,
+                    frontmatter: parsed.frontmatter as unknown as SkillFrontmatter,
                     content: parsed.content,
                     path: skillFilePath,
-                    tools: parsed.frontmatter.tools ?? [],
+                    tools: (parsed.frontmatter.tools as string[]) ?? [],
                 });
             } catch {
                 console.warn(`[SkillLoader] Skipping unreadable skill: ${skillFilePath}`);

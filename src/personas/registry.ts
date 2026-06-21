@@ -1,6 +1,7 @@
 import type {LoadedPersona} from "./types.js";
 import {PersonaLoader} from "./loader.js";
 import {Environment} from "../common/environment.js";
+import {parseFrontmatter} from "../common/yaml-utils.js";
 import path from "node:path";
 import {readdir, readFile} from "node:fs/promises";
 
@@ -78,35 +79,13 @@ export class PersonaRegistry {
 
             try {
                 const raw = await readFile(filePath, "utf-8");
-                const parts = raw.split("---");
-                if (parts.length < 3) continue;
-                const yamlBlock = parts[1]!;
-                const content = parts.slice(2).join("---").trim();
-                const frontmatter: Record<string, unknown> = {};
-                let currentArrayKey: string | null = null;
-                for (const line of yamlBlock.split("\n")) {
-                    const t = line.trim();
-                    if (!t || t.startsWith("#")) continue;
-                    const arrMatch = /^\s*-\s+(.+)/.exec(line);
-                    if (arrMatch && currentArrayKey) {
-                        if (!Array.isArray(frontmatter[currentArrayKey])) frontmatter[currentArrayKey] = [];
-                        (frontmatter[currentArrayKey] as string[]).push(arrMatch[1]!.trim());
-                        continue;
-                    }
-                    currentArrayKey = null;
-                    const kv = /^([a-zA-Z_]+)\s*:\s*(.*)/.exec(t);
-                    if (kv) {
-                        frontmatter[kv[1]!] = kv[2]!.trim();
-                        if (!kv[2]!.trim()) currentArrayKey = kv[1]!;
-                    }
-                }
-                if (frontmatter.name && frontmatter.description) {
-                    this.addUserPersona(userId, {
-                        frontmatter: frontmatter as any,
-                        content,
-                        path: filePath,
-                    });
-                }
+                const parsed = parseFrontmatter(raw);
+                if (!parsed || !parsed.frontmatter.name || !parsed.frontmatter.description) continue;
+                this.addUserPersona(userId, {
+                    frontmatter: parsed.frontmatter as any,
+                    content: parsed.content,
+                    path: filePath,
+                });
             } catch { /* skip */ }
         }
     }

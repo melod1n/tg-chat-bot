@@ -125,7 +125,7 @@ export async function managePersonas(args?: AiJsonObject): Promise<AiJsonValue> 
             if (!existing) return {error: `Persona not found: ${name}`};
             const dir = await userPersonasDir(userId);
             // If existing was loaded from old flat .md file, write to new folder-based path
-            const isOldFormat = path.dirname(existing.path) === dir;
+            const isOldFormat = !existing.path.includes("PERSONA.md");
             const filePath = isOldFormat
                 ? path.join(dir, name.toLowerCase().replace(/[^a-z0-9-]/g, "-"), "PERSONA.md")
                 : existing.path;
