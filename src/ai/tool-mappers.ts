@@ -1,10 +1,10 @@
-import type {AiTool} from "./tool-types";
+import type {AiTool} from "./tool-types.js";
 import {AiProvider} from "../model/ai-provider.js";
 import {getTools} from "./tools/registry.js";
 import {PYTHON_INTERPRETER_TOOL_NAME} from "./tools/python-interpretator.js";
 import {toolSchemaNames} from "./tool-schema-utils.js";
 
-export type AiProviderName = "ollama" | "openai" | "mistral";
+export type AiProviderName = "ollama" | "openai" | "openai-compatible" | "mistral";
 
 export function getOllamaTools(forCreator?: boolean): AiTool[] {
     return getTools(forCreator);
@@ -20,6 +20,13 @@ function allowedOpenAiTool(tool: AiTool): boolean {
 }
 
 export function getOpenAITools(forCreator?: boolean): AiTool[] {
+    return getTools(forCreator).filter(allowedOpenAiTool).map(tool => ({
+        type: "function",
+        function: tool.function,
+    }));
+}
+
+export function getOpenAICompatibleTools(forCreator?: boolean): AiTool[] {
     return getTools(forCreator).filter(allowedOpenAiTool).map(tool => ({
         type: "function",
         function: tool.function,
@@ -53,6 +60,16 @@ export function getOpenAIResponsesTools(forCreator?: boolean): OpenAiResponseToo
     }));
 }
 
+export function getOpenAICompatibleResponsesTools(forCreator?: boolean): OpenAiResponseTool[] {
+    return getOpenAICompatibleTools(forCreator).map(tool => ({
+        type: "function",
+        name: tool.function.name,
+        description: tool.function.description,
+        parameters: tool.function.parameters,
+        strict: false,
+    }));
+}
+
 export function getOpenAICodeInterpreterTool(): OpenAiCodeInterpreterTool {
     return {
         type: "code_interpreter",
@@ -77,6 +94,8 @@ export function getProviderTools(provider: AiProvider, forCreator?: boolean): Ai
             return getMistralTools(forCreator);
         case AiProvider.OPENAI:
             return getOpenAITools(forCreator);
+        case AiProvider.OPENAI_COMPATIBLE:
+            return getOpenAICompatibleTools(forCreator);
     }
 }
 

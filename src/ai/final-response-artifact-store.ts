@@ -1,6 +1,6 @@
-import type {AiProvider} from "../model/ai-provider";
-import type {StoredAttachment} from "../model/stored-attachment";
-import {persistInternalJsonArtifactAttachment} from "./internal-artifact-store";
+import type {AiProvider} from "../model/ai-provider.js";
+import type {StoredAttachment} from "../model/stored-attachment.js";
+import {persistInternalJsonArtifactAttachment} from "./internal-artifact-store.js";
 
 export async function persistFinalTextArtifactAttachment(params: {
     provider: AiProvider;

@@ -1,4 +1,4 @@
-import {AiProvider} from "../model/ai-provider";
+import {AiProvider} from "../model/ai-provider.js";
 
 export const AI_REGENERATE_CALLBACK = "/regenerate_ai";
 

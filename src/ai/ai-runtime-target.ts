@@ -91,6 +91,8 @@ export function getProviderBaseUrl(provider: AiProvider): string | undefined {
             return env("MISTRAL_BASE_URL") ?? env("MISTRAL_ENDPOINT");
         case AiProvider.OPENAI:
             return env("OPENAI_BASE_URL") ?? env("OPENAI_ENDPOINT");
+        case AiProvider.OPENAI_COMPATIBLE:
+            return env("OPENAI_COMPATIBLE_BASE_URL") ?? env("OPENAI_COMPATIBLE_ENDPOINT");
     }
 }
 
@@ -102,6 +104,8 @@ export function getProviderApiKey(provider: AiProvider): string | undefined {
             return Environment.MISTRAL_API_KEY;
         case AiProvider.OPENAI:
             return Environment.OPENAI_API_KEY;
+        case AiProvider.OPENAI_COMPATIBLE:
+            return Environment.OPENAI_COMPATIBLE_API_KEY;
     }
 }
 
@@ -143,6 +147,17 @@ export function getDefaultModelForPurpose(provider: AiProvider, purpose: AiRunti
                     return Environment.OPENAI_TTS_MODEL;
                 default:
                     return Environment.OPENAI_MODEL;
+            }
+        case AiProvider.OPENAI_COMPATIBLE:
+            switch (purpose) {
+                case "outputImages":
+                    return Environment.OPENAI_COMPATIBLE_IMAGE_MODEL;
+                case "speechToText":
+                    return Environment.OPENAI_COMPATIBLE_TRANSCRIPTION_MODEL;
+                case "textToSpeech":
+                    return Environment.OPENAI_COMPATIBLE_TTS_MODEL;
+                default:
+                    return Environment.OPENAI_COMPATIBLE_MODEL;
             }
     }
 }

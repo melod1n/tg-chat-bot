@@ -4,18 +4,18 @@ import type {
     ResponseOutputMessage,
     ResponseOutputText,
 } from "openai/resources/responses/responses";
-import {AiProvider} from "../model/ai-provider";
-import {MessageStore} from "../common/message-store";
-import {collectReplyChainText} from "../util/utils";
-import type {AiDownloadedFile} from "./telegram-attachments";
-import type {MessageAudioPart, MessageImagePart, MessagePart} from "../common/message-part";
-import type {UserAiResponseLanguage} from "../common/user-ai-settings";
-import {getResponseLanguageInstruction} from "../common/user-ai-settings";
-import {pythonInterpreterToolPrompt} from "./tools/python-interpretator";
-import type {AttachmentKind, AiRuntimeTarget, RuntimeConfigSnapshot} from "./unified-ai-runner.shared";
-import type {OpenAIChatMessage} from "./openai-chat-message";
-import type {MistralChatMessage} from "./mistral-chat-message";
-import type {OllamaChatMessage} from "./ollama-chat-message";
+import {AiProvider} from "../model/ai-provider.js";
+import {MessageStore} from "../common/message-store.js";
+import {collectReplyChainText} from "../util/utils.js";
+import type {AiDownloadedFile} from "./telegram-attachments.js";
+import type {MessageAudioPart, MessageImagePart, MessagePart} from "../common/message-part.js";
+import type {UserAiResponseLanguage} from "../common/user-ai-settings.js";
+import {getResponseLanguageInstruction} from "../common/user-ai-settings.js";
+import {pythonInterpreterToolPrompt} from "./tools/python-interpretator.js";
+import type {AttachmentKind, AiRuntimeTarget, RuntimeConfigSnapshot} from "./unified-ai-runner.shared.js";
+import type {OpenAIChatMessage} from "./openai-chat-message.js";
+import type {MistralChatMessage} from "./mistral-chat-message.js";
+import type {OllamaChatMessage} from "./ollama-chat-message.js";
 import {buildUserMemoryPrompt} from "./tools/user-memory.js";
 
 export type ConversationAttachment = {
@@ -138,6 +138,8 @@ function supportedAttachmentKinds(provider: AiProvider, bot: boolean): Set<Attac
     switch (provider) {
         case AiProvider.OPENAI:
             return new Set<AttachmentKind>(["image", "audio", "document", "video", "video-note"]);
+        case AiProvider.OPENAI_COMPATIBLE:
+            return new Set<AttachmentKind>(["document"]);
         case AiProvider.MISTRAL:
             return new Set<AttachmentKind>(["image"]);
         case AiProvider.OLLAMA:
@@ -228,6 +230,40 @@ function buildOpenAiMessage(turn: ConversationTurn, provider: AiProvider, includ
     return turn.bot
         ? buildOpenAiAssistantMessage(turn, provider, includeNames)
         : buildOpenAiInputMessage(turn, provider, includeNames);
+}
+
+function buildOpenAiCompatibleInputMessage(turn: ConversationTurn, provider: AiProvider, includeNames: boolean): OpenAIChatMessage {
+    const text = renderContentText(turn, provider, includeNames);
+    const content: ResponseInputMessageContentList = [
+        {
+            type: "input_text",
+            text,
+        },
+    ];
+
+    return {
+        type: "message",
+        role: "user",
+        content,
+    };
+}
+
+function buildOpenAiCompatibleAssistantMessage(turn: ConversationTurn, provider: AiProvider, includeNames: boolean): OpenAIChatMessage {
+    const text = renderContentText(turn, provider, includeNames);
+    return {
+        id: `msg_${Date.now()}`,
+        type: "message",
+        role: "assistant",
+        status: "completed",
+        phase: "final_answer",
+        content: [buildOpenAiOutputText(text)],
+    };
+}
+
+function buildOpenAiCompatibleMessage(turn: ConversationTurn, provider: AiProvider, includeNames: boolean): OpenAIChatMessage {
+    return turn.bot
+        ? buildOpenAiCompatibleAssistantMessage(turn, provider, includeNames)
+        : buildOpenAiCompatibleInputMessage(turn, provider, includeNames);
 }
 
 function buildMistralMessage(turn: ConversationTurn, provider: AiProvider, includeNames: boolean): MistralChatMessage {
@@ -330,6 +366,14 @@ export function serializeConversationSnapshot(
     switch (provider) {
         case AiProvider.OPENAI: {
             const messages = snapshot.turns.map(turn => buildOpenAiMessage(turn, provider, includeNames));
+            if (snapshot.systemInstruction) {
+                messages.unshift({role: "system", content: snapshot.systemInstruction, type: "message"});
+            }
+
+            return {chatMessages: messages, imageCount: snapshot.imageCount};
+        }
+        case AiProvider.OPENAI_COMPATIBLE: {
+            const messages = snapshot.turns.map(turn => buildOpenAiCompatibleMessage(turn, provider, includeNames));
             if (snapshot.systemInstruction) {
                 messages.unshift({role: "system", content: snapshot.systemInstruction, type: "message"});
             }

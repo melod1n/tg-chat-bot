@@ -1,6 +1,6 @@
-import type {StoredAttachment} from "../model/stored-attachment";
-import type {ToolCallData} from "./unified-ai-runner.shared";
-import {persistInternalJsonArtifactAttachment} from "./internal-artifact-store";
+import type {StoredAttachment} from "../model/stored-attachment.js";
+import type {ToolCallData} from "./unified-ai-runner.shared.js";
+import {persistInternalJsonArtifactAttachment} from "./internal-artifact-store.js";
 
 export async function persistToolResultArtifactAttachment(params: {
     toolCall: ToolCallData;

@@ -1,16 +1,16 @@
 import type {Message} from "typescript-telegram-bot-api";
-import {bot} from "../index";
-import {downloadTelegramFile, logError} from "../util/utils";
+import {bot} from "../index.js";
+import {downloadTelegramFile, logError} from "../util/utils.js";
 import fs from "node:fs";
 import path from "node:path";
-import {Environment} from "../common/environment";
-import type {StoredAttachment, StoredAttachmentKind} from "../model/stored-attachment";
-import {performFFmpeg} from "../util/ffmpeg";
+import {Environment} from "../common/environment.js";
+import type {StoredAttachment, StoredAttachmentKind} from "../model/stored-attachment.js";
+import {performFFmpeg} from "../util/ffmpeg.js";
 import ffmpeg from "fluent-ffmpeg";
-import {AsyncSemaphore, KeyedAsyncLock} from "../util/async-lock";
-import {appLogger} from "../logging/logger";
+import {AsyncSemaphore, KeyedAsyncLock} from "../util/async-lock.js";
+import {appLogger} from "../logging/logger.js";
 import {createHash} from "node:crypto";
-import {PIPELINE_ATTACHMENT_LIMIT_BYTES} from "./user-request-pipeline/types";
+import {PIPELINE_ATTACHMENT_LIMIT_BYTES} from "./user-request-pipeline/types.js";
 
 export type AiDownloadedFile = {
     kind: StoredAttachmentKind;

@@ -1,7 +1,7 @@
-import {Environment} from "../common/environment";
-import type {AiProvider} from "../model/ai-provider";
-import {appLogger} from "../logging/logger";
-import type {BoundaryValue} from "../common/boundary-types";
+import {Environment} from "../common/environment.js";
+import type {AiProvider} from "../model/ai-provider.js";
+import {appLogger} from "../logging/logger.js";
+import type {BoundaryValue} from "../common/boundary-types.js";
 
 const logger = appLogger.child("ai-provider-queue");
 
@@ -162,7 +162,12 @@ class AiProviderRequestQueue {
             logger.debug("entry.done", {provider: entry.target.provider, model: entry.target.model, baseUrl: entry.target.baseUrl});
         } catch (e) {
             const error = e instanceof Error ? e : String(e);
-            logger.error("entry.failed", {provider: entry.target.provider, model: entry.target.model, baseUrl: entry.target.baseUrl, error});
+            logger.error("entry.failed", {
+                provider: entry.target.provider,
+                model: entry.target.model,
+                baseUrl: entry.target.baseUrl,
+                error,
+            });
             entry.reject(error);
         } finally {
             this.setActiveCount(entry.queueKey, this.activeCount(entry.queueKey) - 1);

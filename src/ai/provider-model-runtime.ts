@@ -1,11 +1,12 @@
-import {AiProvider} from "../model/ai-provider";
-import {AiModelCapabilities} from "../model/ai-model-capabilities";
-import {Environment} from "../common/environment";
-import {logError} from "../util/utils";
-import type {AiCapabilityInfo} from "../model/ai-capability-info";
-import {isOllamaSpeechToTextModel} from "./speech-to-text-models";
-import {createMistralClient, createOllamaClient, createOpenAiClient, resolveAiRuntimeTarget, sameRuntimeEndpoint} from "./ai-runtime-target";
-import type {AiCapabilityName, AiRuntimeTarget} from "./ai-runtime-target";
+import {AiProvider} from "../model/ai-provider.js";
+import {isOpenAiFamilyProvider} from "../model/ai-provider.js";
+import {AiModelCapabilities} from "../model/ai-model-capabilities.js";
+import {Environment} from "../common/environment.js";
+import {logError} from "../util/utils.js";
+import type {AiCapabilityInfo} from "../model/ai-capability-info.js";
+import {isOllamaSpeechToTextModel} from "./speech-to-text-models.js";
+import {createMistralClient, createOllamaClient, createOpenAiClient, resolveAiRuntimeTarget, sameRuntimeEndpoint} from "./ai-runtime-target.js";
+import type {AiCapabilityName, AiRuntimeTarget} from "./ai-runtime-target.js";
 
 const CAPABILITY_NAMES: AiCapabilityName[] = [
     "chat",
@@ -29,6 +30,8 @@ export function getRuntimeModel(provider: AiProvider): string {
             return Environment.MISTRAL_MODEL;
         case AiProvider.OPENAI:
             return Environment.OPENAI_MODEL;
+        case AiProvider.OPENAI_COMPATIBLE:
+            return Environment.OPENAI_COMPATIBLE_MODEL;
     }
 }
 
@@ -42,6 +45,9 @@ export function setRuntimeModel(provider: AiProvider, model: string): void {
             break;
         case AiProvider.OPENAI:
             Environment.OPENAI_MODEL = model;
+            break;
+        case AiProvider.OPENAI_COMPATIBLE:
+            Environment.OPENAI_COMPATIBLE_MODEL = model;
             break;
     }
 }
@@ -175,6 +181,26 @@ export async function getModelCapabilities(
                     textToSpeech: capability(!!ttsTarget.apiKey && !!ttsTarget.model, ttsTarget, runtimeTarget),
                 });
             }
+            case AiProvider.OPENAI_COMPATIBLE: {
+                const textModel = isOpenAiTextModel(model);
+                const reasoningModel = isOpenAiReasoningModel(model);
+                // const imageTarget = resolveAiRuntimeTarget(provider, "outputImages");
+                // const speechTarget = resolveAiRuntimeTarget(provider, "speechToText");
+                // const ttsTarget = resolveAiRuntimeTarget(provider, "textToSpeech");
+
+                return buildCapabilities({
+                    chat: capability(true, target, runtimeTarget),
+                    vision: capability(isOpenAiVisionModel(model), target, runtimeTarget),
+                    ocr: capability(isOpenAiVisionModel(model), target, runtimeTarget),
+                    thinking: capability(reasoningModel, target, runtimeTarget),
+                    extendedThinking: capability(reasoningModel, target, runtimeTarget),
+                    tools: capability(textModel, target, runtimeTarget),
+                    documents: capability(textModel, target, runtimeTarget),
+                    // outputImages: capability(!!imageTarget.model, imageTarget, runtimeTarget),
+                    // speechToText: capability(!!speechTarget.model, speechTarget, runtimeTarget),
+                    // textToSpeech: capability(!!ttsTarget.apiKey && !!ttsTarget.model, ttsTarget, runtimeTarget),
+                });
+            }
         }
 
     } catch (e) {
@@ -193,7 +219,7 @@ export async function getRuntimeCapabilities(
     const result = await getModelCapabilities(provider, runtimeTarget.model, targetPurpose) ?? buildCapabilities({});
 
     for (const capabilityName of CAPABILITY_NAMES) {
-        if (provider === AiProvider.OPENAI && (capabilityName === "vision" || capabilityName === "ocr")) {
+        if (isOpenAiFamilyProvider(provider) && (capabilityName === "vision" || capabilityName === "ocr")) {
             continue;
         }
 
@@ -284,6 +310,11 @@ export async function listProviderModels(provider: AiProvider): Promise<string[]
             return items.map(m => m.id || m.name || String(m)).filter((name): name is string => !!name);
         }
         case AiProvider.OPENAI: {
+            const openAi = createOpenAiClient(target);
+            const result = await openAi.models.list() as ModelListResponse;
+            return (result.data ?? []).map(m => m.id).filter((id): id is string => !!id);
+        }
+        case AiProvider.OPENAI_COMPATIBLE: {
             const openAi = createOpenAiClient(target);
             const result = await openAi.models.list() as ModelListResponse;
             return (result.data ?? []).map(m => m.id).filter((id): id is string => !!id);

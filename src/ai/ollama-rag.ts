@@ -1,10 +1,10 @@
 import path from "node:path";
 import zlib from "node:zlib";
 import type {Ollama} from "ollama";
-import type {AiDownloadedFile} from "./telegram-attachments";
-import type {TelegramStreamMessage} from "./telegram-stream-message";
-import type {OllamaChatMessage} from "./ollama-chat-message";
-import {Environment} from "../common/environment";
+import type {AiDownloadedFile} from "./telegram-attachments.js";
+import type {TelegramStreamMessage} from "./telegram-stream-message.js";
+import type {OllamaChatMessage} from "./ollama-chat-message.js";
+import {Environment} from "../common/environment.js";
 
 export type OllamaDocumentRagConfig = {
     embeddingModel: string;

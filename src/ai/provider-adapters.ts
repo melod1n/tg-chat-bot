@@ -1,7 +1,7 @@
 import {AiProvider} from "../model/ai-provider.js";
 import type {BoundaryValue} from "../common/boundary-types.js";
 import type {RuntimeConfigSnapshot, ToolCallData} from "./unified-ai-runner.shared.js";
-import {getMistralTools, getOllamaTools, getOpenAIResponsesTools} from "./tool-mappers.js";
+import {getMistralTools, getOllamaTools, getOpenAICompatibleResponsesTools, getOpenAIResponsesTools} from "./tool-mappers.js";
 import type {MistralChatMessage as MistralMessageType} from "./mistral-chat-message.js";
 import type {OpenAIChatMessage as OpenAiMessageType} from "./openai-chat-message.js";
 import type {Message as OllamaMessage} from "ollama";
@@ -10,11 +10,14 @@ import {
     extractMistralToolCalls,
     extractOllamaTextDelta,
     extractOllamaToolCalls,
+    extractOpenAiCompatibleStreamingToolCalls,
+    extractOpenAiCompatibleTextDelta,
+    extractOpenAiCompatibleToolCalls,
     extractOpenAiTextDelta,
     extractOpenAiStreamingToolCalls,
     extractOpenAiToolCalls,
 } from "./provider-adapter-contract.js";
-import {buildOpenAiExtraTools} from "./openai-extra-tools.js";
+import {buildOpenAiCompatibleExtraTools, buildOpenAiExtraTools} from "./openai-extra-tools.js";
 
 export type ProviderRankToolOptions = {
     forCreator?: boolean;
@@ -44,7 +47,11 @@ function appendOllamaToolResults(messages: unknown[], calls: ToolCallData[], res
 }
 
 class OpenAiProviderAdapter implements AiProviderAdapter {
-    readonly provider = AiProvider.OPENAI;
+    readonly provider: AiProvider;
+
+    constructor(provider: AiProvider) {
+        this.provider = provider;
+    }
 
     mapMessages(messages: readonly unknown[]): unknown[] {
         return messages as OpenAiMessageType[];
@@ -53,7 +60,7 @@ class OpenAiProviderAdapter implements AiProviderAdapter {
     rankTools(config: RuntimeConfigSnapshot, options?: ProviderRankToolOptions): readonly BoundaryValue[] {
         const tools: BoundaryValue[] = [...getOpenAIResponsesTools(options?.forCreator) as BoundaryValue[]];
 
-        tools.push(...buildOpenAiExtraTools(config, options?.vectorStoreIds));
+        tools.push(...buildOpenAiExtraTools(this.provider, config, options?.vectorStoreIds));
 
         return tools;
     }
@@ -72,6 +79,52 @@ class OpenAiProviderAdapter implements AiProviderAdapter {
 
     extractStreamingToolCalls(input: unknown): ToolCallData[] {
         return extractOpenAiStreamingToolCalls(input);
+    }
+
+    appendToolResults(messages: unknown[], calls: ToolCallData[], results: string[]): void {
+        for (const [index, call] of calls.entries()) {
+            messages.push({
+                type: "function_call_output",
+                call_id: call.id,
+                output: results[index] ?? "",
+            });
+        }
+    }
+
+    async finalize(): Promise<void> {
+        return;
+    }
+}
+
+class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
+    readonly provider = AiProvider.OPENAI_COMPATIBLE;
+
+    mapMessages(messages: readonly unknown[]): unknown[] {
+        return messages as OpenAiMessageType[];
+    }
+
+    rankTools(config: RuntimeConfigSnapshot, options?: ProviderRankToolOptions): readonly BoundaryValue[] {
+        const tools: BoundaryValue[] = [...getOpenAICompatibleResponsesTools(options?.forCreator) as BoundaryValue[]];
+
+        tools.push(...buildOpenAiCompatibleExtraTools(config, options?.vectorStoreIds));
+
+        return tools;
+    }
+
+    async callModel<T>(_request: unknown, execute: () => Promise<T>): Promise<T> {
+        return execute();
+    }
+
+    extractTextDelta(input: unknown): string {
+        return extractOpenAiCompatibleTextDelta(input);
+    }
+
+    extractToolCalls(input: unknown): ToolCallData[] {
+        return extractOpenAiCompatibleToolCalls(input);
+    }
+
+    extractStreamingToolCalls(input: unknown): ToolCallData[] {
+        return extractOpenAiCompatibleStreamingToolCalls(input);
     }
 
     appendToolResults(messages: unknown[], calls: ToolCallData[], results: string[]): void {
@@ -171,7 +224,9 @@ class OllamaProviderAdapter implements AiProviderAdapter {
 export function getProviderAdapter(provider: AiProvider): AiProviderAdapter {
     switch (provider) {
         case AiProvider.OPENAI:
-            return new OpenAiProviderAdapter();
+            return new OpenAiProviderAdapter(provider);
+        case AiProvider.OPENAI_COMPATIBLE:
+            return new OpenAiCompatibleProviderAdapter();
         case AiProvider.MISTRAL:
             return new MistralProviderAdapter();
         case AiProvider.OLLAMA:

@@ -3,7 +3,7 @@ import type {
     ResponseCreateParamsStreaming,
     ResponseInputItem,
 } from "openai/resources/responses/responses";
-import type {OpenAiResponseOutputItem} from "./unified-ai-runner.shared";
+import type {OpenAiResponseOutputItem} from "./unified-ai-runner.shared.js";
 
 export function buildOpenAiResponsesRequest(params: {
     model: string;

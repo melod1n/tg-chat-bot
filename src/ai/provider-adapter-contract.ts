@@ -33,7 +33,25 @@ export function extractOpenAiToolCalls(response: unknown): ToolCallData[] {
         .filter(call => call.name.length > 0);
 }
 
+export function extractOpenAiCompatibleToolCalls(response: unknown): ToolCallData[] {
+    const output = isRecord(response) && Array.isArray(response.output) ? response.output : [];
+
+    return output
+        .filter(item => isRecord(item) && item.type === "function_call" && (typeof item.call_id === "string" || typeof item.name === "string"))
+        .map((item, index) => ({
+            id: normalizeToolCallId(item.call_id, `openai_compatible_${index}`),
+            name: typeof item.name === "string" ? item.name : "",
+            argumentsText: normalizeToolArguments(item.arguments),
+        }))
+        .filter(call => call.name.length > 0);
+}
+
 export function extractOpenAiTextDelta(input: unknown): string {
+    const event = input as ResponseStreamEvent | undefined;
+    return event?.type === "response.output_text.delta" ? event.delta ?? "" : "";
+}
+
+export function extractOpenAiCompatibleTextDelta(input: unknown): string {
     const event = input as ResponseStreamEvent | undefined;
     return event?.type === "response.output_text.delta" ? event.delta ?? "" : "";
 }
@@ -122,6 +140,22 @@ export function extractOpenAiStreamingToolCalls(input: unknown): ToolCallData[] 
     const event = input as ResponseStreamEvent | undefined;
     if (event?.type === "response.output_item.added" && isRecord(event.item) && event.item.type === "function_call") {
         return extractOpenAiToolCalls({
+            output: [{
+                type: "function_call",
+                call_id: event.item.call_id ?? event.item.id,
+                name: event.item.name,
+                arguments: event.item.arguments,
+            }],
+        });
+    }
+
+    return [];
+}
+
+export function extractOpenAiCompatibleStreamingToolCalls(input: unknown): ToolCallData[] {
+    const event = input as ResponseStreamEvent | undefined;
+    if (event?.type === "response.output_item.added" && isRecord(event.item) && event.item.type === "function_call") {
+        return extractOpenAiCompatibleToolCalls({
             output: [{
                 type: "function_call",
                 call_id: event.item.call_id ?? event.item.id,

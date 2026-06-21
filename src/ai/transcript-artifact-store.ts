@@ -1,7 +1,7 @@
-import type {AiProvider} from "../model/ai-provider";
-import type {StoredAttachment} from "../model/stored-attachment";
-import type {AiDownloadedFile} from "./telegram-attachments";
-import {persistInternalJsonArtifactAttachment} from "./internal-artifact-store";
+import type {AiProvider} from "../model/ai-provider.js";
+import type {StoredAttachment} from "../model/stored-attachment.js";
+import type {AiDownloadedFile} from "./telegram-attachments.js";
+import {persistInternalJsonArtifactAttachment} from "./internal-artifact-store.js";
 
 export async function persistTranscriptArtifactAttachment(params: {
     provider: AiProvider;

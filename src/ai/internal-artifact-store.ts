@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import {createHash} from "node:crypto";
-import {Environment} from "../common/environment";
-import {ArtifactStore} from "../common/artifact-store";
-import type {StoredAttachment} from "../model/stored-attachment";
-import {PIPELINE_ATTACHMENT_LIMIT_BYTES} from "./user-request-pipeline";
-import type {PipelineArtifactKind} from "./user-request-pipeline";
+import {Environment} from "../common/environment.js";
+import {ArtifactStore} from "../common/artifact-store.js";
+import type {StoredAttachment} from "../model/stored-attachment.js";
+import {PIPELINE_ATTACHMENT_LIMIT_BYTES} from "./user-request-pipeline/types.js";
+import type {PipelineArtifactKind} from "./user-request-pipeline/types.js";
 
 export type InternalArtifactAttachmentInput = {
     artifactKind: PipelineArtifactKind;

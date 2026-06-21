@@ -1,6 +1,6 @@
-import type {StoredAttachment} from "../model/stored-attachment";
+import type {StoredAttachment} from "../model/stored-attachment.js";
 import type {TelegramOutputAttachmentRecord, TelegramToolExecutionRecord} from "./telegram-stream-message.js";
-import {persistInternalJsonArtifactAttachment} from "./internal-artifact-store";
+import {persistInternalJsonArtifactAttachment} from "./internal-artifact-store.js";
 
 export async function persistToolLoopSummaryArtifactAttachment(params: {
     chatId: number;
