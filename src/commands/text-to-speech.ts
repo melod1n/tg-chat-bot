@@ -1,14 +1,14 @@
 import type {Message} from "typescript-telegram-bot-api";
-import {Command} from "../base/command";
-import {parseProviderToken} from "../ai/provider-aliases";
+import {Command} from "../base/command.js";
+import {parseProviderToken} from "../ai/provider-aliases.js";
 import {
     resolveTextToSpeechProviderForUser,
     sendSynthesizedSpeech,
     synthesizeSpeech,
-} from "../ai/text-to-speech";
-import {resolveAiProviderInstanceRuntimeConfigForProvider} from "../common/user-ai-settings";
-import {logError, replyToMessage} from "../util/utils";
-import {Environment} from "../common/environment";
+} from "../ai/text-to-speech.js";
+import {resolveAiProviderInstanceRuntimeConfigForProvider} from "../common/user-ai-settings.js";
+import {logError, replyToMessage} from "../util/utils.js";
+import {Environment} from "../common/environment.js";
 
 export class TextToSpeech extends Command {
     override command = ["tts", "say", "voice"];

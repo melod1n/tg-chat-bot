@@ -6,8 +6,8 @@ import {createCanvas, GlobalFonts, loadImage} from "@napi-rs/canvas";
 import type {Image, Image as CanvasImage} from "@napi-rs/canvas";
 import type {SKRSContext2D} from "@napi-rs/canvas";
 import type {Message, MessageEntity, PhotoSize} from "typescript-telegram-bot-api";
-import {Command} from "../base/command";
-import {bot, botUser} from "../index";
+import {Command} from "../base/command.js";
+import {bot, botUser} from "../index.js";
 import {
     getChatAvatar,
     getFileUrl,
@@ -15,15 +15,15 @@ import {
     logError,
     makeDarkGradientBgFancy,
     replyToMessage
-} from "../util/utils";
-import {Requirements} from "../base/requirements";
-import {Requirement} from "../base/requirement";
+} from "../util/utils.js";
+import {Requirements} from "../base/requirements.js";
+import {Requirement} from "../base/requirement.js";
 import twemoji from "twemoji";
-import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
-import {AsyncSemaphore} from "../util/async-lock";
-import {Environment} from "../common/environment";
-import {getLruMapValue, setLruMapValue} from "../util/lru-map";
-import {appLogger} from "../logging/logger";
+import {enqueueTelegramApiCall} from "../util/telegram-api-queue.js";
+import {AsyncSemaphore} from "../util/async-lock.js";
+import {Environment} from "../common/environment.js";
+import {getLruMapValue, setLruMapValue} from "../util/lru-map.js";
+import {appLogger} from "../logging/logger.js";
 
 const logger = appLogger.child("command:quote");
 

@@ -1,7 +1,7 @@
 import type {CallbackQuery} from "typescript-telegram-bot-api";
-import {CallbackCommand} from "../base/callback-command";
-import {UserStore} from "../common/user-store";
-import {MessageStore} from "../common/message-store";
+import {CallbackCommand} from "../base/callback-command.js";
+import {UserStore} from "../common/user-store.js";
+import {MessageStore} from "../common/message-store.js";
 import {
     AI_MEDIA_BEHAVIOR_IGNORE,
     ensureValidUserAiSettings,
@@ -21,9 +21,9 @@ import {
     setUserAiVoiceMode,
     setUserInterfaceLanguage,
     type UserTier,
-} from "../common/user-ai-settings";
-import {buildUserSettingsKeyboard, formatUserSettingsText, parseUserSettingsCallbackData, USER_SETTINGS_CALLBACK_PREFIX} from "../common/user-settings-view";
-import type {UserSettingsScreen} from "../common/user-settings-view";
+} from "../common/user-ai-settings.js";
+import {buildUserSettingsKeyboard, formatUserSettingsText, parseUserSettingsCallbackData, USER_SETTINGS_CALLBACK_PREFIX} from "../common/user-settings-view.js";
+import type {UserSettingsScreen} from "../common/user-settings-view.js";
 import {
     buildProviderInstanceAdminPromptText,
     buildProviderInstanceDeleteKeyboard,
@@ -36,13 +36,13 @@ import {
     normalizeProviderInstanceAdminPromptValue,
     normalizeProviderInstanceType,
     parseProviderInstanceAdminPromptText,
-} from "../common/provider-instance-admin";
-import {DatabaseManager} from "../db/database-manager";
-import {editMessageText, ignoreIfNotChanged, logError, replyToMessage} from "../util/utils";
-import {Environment} from "../common/environment";
-import {Localization} from "../common/localization";
-import {bot} from "../index";
-import {enqueueTelegramApiCall} from "../util/telegram-api-queue";
+} from "../common/provider-instance-admin.js";
+import {DatabaseManager} from "../db/database-manager.js";
+import {editMessageText, ignoreIfNotChanged, logError, replyToMessage} from "../util/utils.js";
+import {Environment} from "../common/environment.js";
+import {Localization} from "../common/localization.js";
+import {bot} from "../index.js";
+import {enqueueTelegramApiCall} from "../util/telegram-api-queue.js";
 
 function isProviderAdmin(userId: number): boolean {
     return userId === Environment.CREATOR_ID || Environment.ADMIN_IDS.has(userId);

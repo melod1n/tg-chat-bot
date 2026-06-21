@@ -9,20 +9,20 @@ import path from "node:path";
 import {Pool} from "pg";
 import type {QueryResultRow} from "pg";
 import {deflateRawSync} from "node:zlib";
-import {Environment} from "../common/environment";
-import {appLogger} from "../logging/logger";
-import {logError} from "../util/utils";
-import type {BoundaryValue} from "../common/boundary-types";
-import type {AiProviderInstanceDbRow, AiProviderInstanceTierDbRow, AiRequestDbRow, ArtifactDbRow, AttachmentDbRow, MessageDbRow, RequestAuditDbRow, UserDbRow} from "./db-types";
-import type {StoredAttachment} from "../model/stored-attachment";
-import type {StoredMessage} from "../model/stored-message";
-import type {StoredUser} from "../model/stored-user";
-import type {StoredAiProviderInstance} from "../model/stored-ai-provider-instance";
-import {createStoredImageAttachment, uniqueStoredAttachments} from "../common/stored-attachment-utils";
-import type {StoredAiRequest} from "../model/stored-ai-request";
-import {AiProvider} from "../model/ai-provider";
-import {resolveAiRuntimeTarget} from "../ai/ai-runtime-target";
-import type {AiRuntimePurpose} from "../ai/ai-runtime-target";
+import {Environment} from "../common/environment.js";
+import {appLogger} from "../logging/logger.js";
+import {logError} from "../util/utils.js";
+import type {BoundaryValue} from "../common/boundary-types.js";
+import type {AiProviderInstanceDbRow, AiProviderInstanceTierDbRow, AiRequestDbRow, ArtifactDbRow, AttachmentDbRow, MessageDbRow, RequestAuditDbRow, UserDbRow} from "./db-types.js";
+import type {StoredAttachment} from "../model/stored-attachment.js";
+import type {StoredMessage} from "../model/stored-message.js";
+import type {StoredUser} from "../model/stored-user.js";
+import type {StoredAiProviderInstance} from "../model/stored-ai-provider-instance.js";
+import {createStoredImageAttachment, uniqueStoredAttachments} from "../common/stored-attachment-utils.js";
+import type {StoredAiRequest} from "../model/stored-ai-request.js";
+import {AiProvider, aiProviderDisplayName} from "../model/ai-provider.js";
+import {resolveAiRuntimeTarget} from "../ai/ai-runtime-target.js";
+import type {AiRuntimePurpose} from "../ai/ai-runtime-target.js";
 
 export type DatabaseKind = "sqlite" | "postgres";
 
@@ -2363,12 +2363,12 @@ export class DatabaseManager {
 
     private static seedAiProviderInstances(): StoredAiProviderInstance[] {
         const now = new Date().toISOString();
-        const providers: AiProvider[] = [AiProvider.OLLAMA, AiProvider.MISTRAL, AiProvider.OPENAI];
+        const providers: AiProvider[] = [AiProvider.OLLAMA, AiProvider.MISTRAL, AiProvider.OPENAI, AiProvider.OPENAI_COMPATIBLE];
 
         return providers.map((provider, index) => ({
             id: index + 1,
             providerType: provider,
-            displayName: provider.charAt(0) + provider.slice(1).toLowerCase(),
+            displayName: aiProviderDisplayName(provider),
             enabled: DatabaseManager.isProviderConfigured(provider),
             sortOrder: index,
             isDefault: true,
@@ -2376,7 +2376,7 @@ export class DatabaseManager {
             configJson: DatabaseManager.providerInstanceConfigForSeed(provider),
             createdAt: now,
             updatedAt: now,
-            tiers: provider === AiProvider.OPENAI
+            tiers: provider === AiProvider.OPENAI || provider === AiProvider.OPENAI_COMPATIBLE
                 ? ["creator", "admin", "user"]
                 : provider === AiProvider.MISTRAL
                     ? ["creator", "admin", "user"]
@@ -2411,6 +2411,8 @@ export class DatabaseManager {
                 return !!Environment.MISTRAL_API_KEY && !!Environment.MISTRAL_MODEL;
             case AiProvider.OPENAI:
                 return !!Environment.OPENAI_API_KEY && !!Environment.OPENAI_MODEL;
+            case AiProvider.OPENAI_COMPATIBLE:
+                return !!Environment.OPENAI_COMPATIBLE_API_KEY && !!Environment.OPENAI_COMPATIBLE_MODEL;
         }
     }
 

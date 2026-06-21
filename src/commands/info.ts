@@ -1,14 +1,15 @@
-import {ChatCommand} from "../base/chat-command";
+import {ChatCommand} from "../base/chat-command.js";
 import type {Message} from "typescript-telegram-bot-api";
-import {callbackCommands, commands} from "../index";
-import {Environment} from "../common/environment";
-import {logError, replyToMessage} from "../util/utils";
-import {AiProvider} from "../model/ai-provider";
-import {Command} from "../base/command";
-import {getProviderTools} from "../ai/tool-mappers";
-import {prepareTelegramMarkdownV2} from "../util/markdown-v2-renderer";
-import {resolveEffectiveAiProviderForUser} from "../common/user-ai-settings";
-import {getFormattedCapabilities} from "../ai/provider-model-runtime";
+import {callbackCommands, commands} from "../index.js";
+import {Environment} from "../common/environment.js";
+import {logError, replyToMessage} from "../util/utils.js";
+import {AiProvider} from "../model/ai-provider.js";
+import {aiProviderDisplayName} from "../model/ai-provider.js";
+import {Command} from "../base/command.js";
+import {getProviderTools} from "../ai/tool-mappers.js";
+import {prepareTelegramMarkdownV2} from "../util/markdown-v2-renderer.js";
+import {resolveEffectiveAiProviderForUser} from "../common/user-ai-settings.js";
+import {getFormattedCapabilities} from "../ai/provider-model-runtime.js";
 
 export class Info extends Command {
     override command = ["info", "v"];
@@ -43,12 +44,12 @@ export class Info extends Command {
 
         const provider = await resolveEffectiveAiProviderForUser(msg.from.id);
         // const aiProvidersLength = Object.keys(AiProvider).filter(key => isNaN(Number(key))).length;
-        const aiProviders = Object.keys(AiProvider).map(p => p.toLowerCase());
+        const aiProviders = Object.values(AiProvider).map(aiProviderDisplayName);
 
         const finalText = [
             `\`\`\`${Environment.runtimeProviderLabelText}`,
             `${Environment.infoSupportedProvidersLabelText}: ${aiProviders.join(", ")}`,
-            `${Environment.runtimeProviderCurrentLabelText}: ${provider.toLowerCase()}`,
+            `${Environment.runtimeProviderCurrentLabelText}: ${aiProviderDisplayName(provider)}`,
             "```",
             "",
 

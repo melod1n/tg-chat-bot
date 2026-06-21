@@ -1,7 +1,8 @@
 import type {InlineKeyboardMarkup} from "typescript-telegram-bot-api";
-import {Environment} from "./environment";
-import {DEFAULT_AI_PROVIDER_CHOICE, getContextSizeLabel, getInterfaceLanguageLabel, getMediaBehaviorLabel, getProviderChoiceLabel, getResponseLanguageLabel, getImageOutputModeLabel, getVoiceModeLabel, getUserAiMediaBehaviorChoices, getUserLanguageChoices} from "./user-ai-settings";
-import type {EffectiveUserAiSettings, UserAiContextSizeChoice, UserAiImageOutputMode, UserAiMediaBehavior, UserAiProviderInstanceChoice, UserAiResponseLanguage, UserAiVoiceMode, UserInterfaceLanguage} from "./user-ai-settings";
+import {Environment} from "./environment.js";
+import {aiProviderDisplayName} from "../model/ai-provider.js";
+import {DEFAULT_AI_PROVIDER_CHOICE, getContextSizeLabel, getInterfaceLanguageLabel, getMediaBehaviorLabel, getProviderChoiceLabel, getResponseLanguageLabel, getImageOutputModeLabel, getVoiceModeLabel, getUserAiMediaBehaviorChoices, getUserLanguageChoices} from "./user-ai-settings.js";
+import type {EffectiveUserAiSettings, UserAiContextSizeChoice, UserAiImageOutputMode, UserAiMediaBehavior, UserAiProviderInstanceChoice, UserAiResponseLanguage, UserAiVoiceMode, UserInterfaceLanguage} from "./user-ai-settings.js";
 
 export const USER_SETTINGS_CALLBACK_PREFIX = "/settings";
 
@@ -30,7 +31,7 @@ function currentProviderText(settings: EffectiveUserAiSettings): string {
         const instance = settings.availableProviderInstances.find(item => item.id === settings.providerInstanceChoice);
         if (instance) {
             const status = instance.enabled ? "" : " (disabled)";
-            return `${instance.displayName} · ${instance.providerType.toLowerCase()} · #${instance.id}${status}`;
+            return `${instance.displayName} · ${aiProviderDisplayName(instance.providerType)} · #${instance.id}${status}`;
         }
     }
 
@@ -138,7 +139,7 @@ export function buildUserSettingsKeyboard(settings: EffectiveUserAiSettings, scr
                         ? currentProviderText({...settings, providerInstanceChoice: DEFAULT_AI_PROVIDER_CHOICE})
                         : (() => {
                             const instance = settings.availableProviderInstances.find(item => item.id === choice);
-                            return instance ? `${instance.displayName} · ${instance.providerType.toLowerCase()} · #${instance.id}` : String(choice);
+                            return instance ? `${instance.displayName} · ${aiProviderDisplayName(instance.providerType)} · #${instance.id}` : String(choice);
                         })();
 
                     return [{

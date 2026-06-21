@@ -1,6 +1,6 @@
 import type {Message} from "typescript-telegram-bot-api";
-import {Command} from "../base/command";
-import {UserStore} from "../common/user-store";
+import {Command} from "../base/command.js";
+import {UserStore} from "../common/user-store.js";
 import {
     ensureValidUserAiSettings,
     normalizeAiContextSizeChoice,
@@ -9,10 +9,10 @@ import {
     setUserAiContextSizeChoice,
     setUserAiImageOutputMode,
     setUserAiVoiceMode,
-} from "../common/user-ai-settings";
-import {buildUserSettingsKeyboard, formatUserSettingsText} from "../common/user-settings-view";
-import {logError, replyToMessage} from "../util/utils";
-import {Environment} from "../common/environment";
+} from "../common/user-ai-settings.js";
+import {buildUserSettingsKeyboard, formatUserSettingsText} from "../common/user-settings-view.js";
+import {logError, replyToMessage} from "../util/utils.js";
+import {Environment} from "../common/environment.js";
 
 export class Settings extends Command {
     override command = ["settings", "config"];

@@ -1,13 +1,13 @@
-import {Environment} from "./environment";
-import {UserStore} from "./user-store";
-import {AiProvider} from "../model/ai-provider";
-import type {StoredUser} from "../model/stored-user";
-import type {StoredAiProviderInstance} from "../model/stored-ai-provider-instance";
-import {DatabaseManager} from "../db/database-manager";
-import {resolveAiRuntimeTarget} from "../ai/ai-runtime-target";
-import type {AiProviderInstanceRuntimeConfig} from "../ai/ai-runtime-target";
-import {DEFAULT_LANGUAGE_CHOICE, Localization} from "./localization";
-import type {LanguageChoice} from "./localization";
+import {Environment} from "./environment.js";
+import {UserStore} from "./user-store.js";
+import {AiProvider, aiProviderDisplayName} from "../model/ai-provider.js";
+import type {StoredUser} from "../model/stored-user.js";
+import type {StoredAiProviderInstance} from "../model/stored-ai-provider-instance.js";
+import {DatabaseManager} from "../db/database-manager.js";
+import {resolveAiRuntimeTarget} from "../ai/ai-runtime-target.js";
+import type {AiProviderInstanceRuntimeConfig} from "../ai/ai-runtime-target.js";
+import {DEFAULT_LANGUAGE_CHOICE, Localization} from "./localization.js";
+import type {LanguageChoice} from "./localization.js";
 
 export const DEFAULT_AI_PROVIDER_CHOICE = "DEFAULT";
 export const DEFAULT_AI_CONTEXT_SIZE_CHOICE = "DEFAULT";
@@ -69,17 +69,20 @@ const CREATOR_PROVIDERS: readonly AiProvider[] = [
     AiProvider.OLLAMA,
     AiProvider.MISTRAL,
     AiProvider.OPENAI,
+    AiProvider.OPENAI_COMPATIBLE,
 ];
 
 const ADMIN_PROVIDERS: readonly AiProvider[] = [
     AiProvider.MISTRAL,
     AiProvider.OPENAI,
+    AiProvider.OPENAI_COMPATIBLE,
 ];
 
 const USER_PROVIDERS: readonly AiProvider[] = [
     AiProvider.MISTRAL,
     AiProvider.OLLAMA,
     AiProvider.OPENAI,
+    AiProvider.OPENAI_COMPATIBLE,
 ];
 
 export const DEFAULT_INTERFACE_LANGUAGE: UserInterfaceLanguage = DEFAULT_LANGUAGE_CHOICE;
@@ -153,7 +156,7 @@ function providerInstanceRuntimeConfig(instance: StoredAiProviderInstance): AiPr
 
 function providerInstanceDisplayText(instance: StoredAiProviderInstance): string {
     const status = instance.enabled ? "" : " (disabled)";
-    return `${instance.displayName} · ${instance.providerType.toLowerCase()} · #${instance.id}${status}`;
+    return `${instance.displayName} · ${aiProviderDisplayName(instance.providerType)} · #${instance.id}${status}`;
 }
 
 function providerInstanceChoiceLabel(instance: StoredAiProviderInstance): string {
@@ -166,7 +169,7 @@ function providerInstanceChoiceFromId(id: number): UserAiProviderInstanceChoice 
 
 function providerInstancesForTier(instances: StoredAiProviderInstance[], tier: UserTier): StoredAiProviderInstance[] {
     const allowedProviders = new Set(allowedProvidersForTier(tier));
-    return instances.filter(instance => instance.enabled && allowedProviders.has(instance.providerType) && (instance.tiers.includes(tier) || (tier === "user" && instance.providerType === AiProvider.OPENAI)));
+    return instances.filter(instance => instance.enabled && allowedProviders.has(instance.providerType) && (instance.tiers.includes(tier) || (tier === "user" && (instance.providerType === AiProvider.OPENAI || instance.providerType === AiProvider.OPENAI_COMPATIBLE))));
 }
 
 function defaultProviderInstanceForTier(instances: StoredAiProviderInstance[], tier: UserTier, provider?: AiProvider): StoredAiProviderInstance | null {
@@ -205,6 +208,7 @@ export function isAiProviderConfigured(provider: AiProvider): boolean {
         case AiProvider.MISTRAL:
             return !!target.apiKey && !!target.model;
         case AiProvider.OPENAI:
+        case AiProvider.OPENAI_COMPATIBLE:
             return !!target.apiKey && !!target.model;
     }
 }
@@ -361,7 +365,7 @@ export function getProviderChoiceLabel(choice: UserAiProviderChoice): string {
         return Localization.text("providerChoice.default", {}, "Default");
     }
 
-    return choice.charAt(0) + choice.slice(1).toLowerCase();
+    return aiProviderDisplayName(choice);
 }
 
 export function getResponseLanguageLabel(language: UserAiResponseLanguage): string {

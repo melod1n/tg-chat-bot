@@ -1,7 +1,7 @@
 import type {InlineKeyboardMarkup} from "typescript-telegram-bot-api";
-import {Environment} from "./environment";
-import {AiProvider} from "../model/ai-provider";
-import type {StoredAiProviderInstance} from "../model/stored-ai-provider-instance";
+import {Environment} from "./environment.js";
+import {AiProvider, aiProviderDisplayName} from "../model/ai-provider.js";
+import type {StoredAiProviderInstance} from "../model/stored-ai-provider-instance.js";
 
 export type ProviderInstanceAdminPromptField = "displayName" | "sortOrder" | "legacyKey" | "configJson";
 
@@ -16,7 +16,7 @@ export function formatProviderInstanceSummary(instance: StoredAiProviderInstance
     const status = instance.enabled ? "on" : "off";
     const defaultFlag = instance.isDefault ? " default" : "";
     const tiers = instance.tiers.length ? instance.tiers.join(",") : "none";
-    return `#${instance.id} ${instance.displayName} · ${instance.providerType} · ${status}${defaultFlag} · tiers:${tiers}`;
+    return `#${instance.id} ${instance.displayName} · ${aiProviderDisplayName(instance.providerType)} · ${status}${defaultFlag} · tiers:${tiers}`;
 }
 
 export function formatProviderInstancesListText(instances: StoredAiProviderInstance[]): string {
@@ -48,13 +48,13 @@ export function buildProviderInstancesListKeyboard(userId: number, instances: St
 export function buildProviderInstanceDetailKeyboard(userId: number, instance: StoredAiProviderInstance): InlineKeyboardMarkup {
     return {
         inline_keyboard: [
-            [{text: `Provider type: ${instance.providerType}`, callback_data: callbackData(userId, "providerType", instance.id)}],
+            [{text: `Provider type: ${aiProviderDisplayName(instance.providerType)}`, callback_data: callbackData(userId, "providerType", instance.id)}],
             [{text: `Display name: ${instance.displayName}`, callback_data: callbackData(userId, "providerDisplayName", instance.id)}],
             [{text: `Enabled: ${instance.enabled ? "On" : "Off"}`, callback_data: callbackData(userId, "providerEnabled", instance.id)}],
             [{text: `Sort order: ${instance.sortOrder}`, callback_data: callbackData(userId, "providerSortOrder", instance.id)}],
             [{text: `Default: ${instance.isDefault ? "On" : "Off"}`, callback_data: callbackData(userId, "providerDefault", instance.id)}],
             [{text: `Legacy key: ${instance.legacyKey ?? ""}`, callback_data: callbackData(userId, "providerLegacyKey", instance.id)}],
-            [{text: `Config JSON`, callback_data: callbackData(userId, "providerConfigJson", instance.id)}],
+            [{text: "Config JSON", callback_data: callbackData(userId, "providerConfigJson", instance.id)}],
             [{text: `Tiers: ${formatProviderInstanceTiers(instance)}`, callback_data: callbackData(userId, "providerTiers", instance.id)}],
             [{text: "Delete", callback_data: callbackData(userId, "providerDelete", instance.id)}],
             [{text: Environment.userSettingsBackButtonText, callback_data: callbackData(userId, "providers")}],
@@ -66,7 +66,7 @@ export function buildProviderInstanceTypeKeyboard(userId: number, instance: Stor
     return {
         inline_keyboard: [
             ...Object.values(AiProvider).map(provider => [{
-                text: provider === instance.providerType ? `✓ ${provider}` : provider,
+                text: provider === instance.providerType ? `✓ ${aiProviderDisplayName(provider)}` : aiProviderDisplayName(provider),
                 callback_data: callbackData(userId, "providerType", `${instance.id}:${provider}`),
             }]),
             [{text: Environment.userSettingsBackButtonText, callback_data: callbackData(userId, "providerDetail", instance.id)}],
@@ -101,6 +101,7 @@ export function formatProviderInstanceDetails(instance: StoredAiProviderInstance
     return [
         `#${instance.id} ${instance.displayName}`,
         `providerType: ${instance.providerType}`,
+        `providerLabel: ${aiProviderDisplayName(instance.providerType)}`,
         `displayName: ${instance.displayName}`,
         `enabled: ${instance.enabled ? "true" : "false"}`,
         `sortOrder: ${instance.sortOrder}`,
