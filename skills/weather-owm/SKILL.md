@@ -1,5 +1,5 @@
 ---
-name: weather-master
+name: weather-owm
 description: Погода и прогнозы через get_weather — используй только когда пользователь спрашивает про погоду, температуру, дождь, снег или прогноз.
 triggers:
   - weather
