@@ -13,6 +13,10 @@ import {webSearch, webSearchTool, webSearchToolPrompt} from "./web-search.js";
 import {manageNotes, manageNotesTool, manageNotesToolPrompt} from "./manage-notes.js";
 import {manageUserSkills, manageUserSkillsTool, manageUserSkillsToolPrompt} from "./manage-user-skills.js";
 import {managePersonas, managePersonasToolPrompt, MANAGE_PERSONAS_TOOL} from "./manage-personas.js";
+import {getMovieTool, getMovieToolPrompt, getRandomMovie} from "./movie.js";
+import {getMemeTool, getMemeToolPrompt, getRandomMeme} from "./meme.js";
+import {getFactTool, getFactToolPrompt, getRandomFact} from "./fact.js";
+import {getHolidaysTool, getHolidaysToolPrompt, getTodayHolidays} from "./holiday.js";
 
 type LocalToolSpec = {
     tool: AiTool;
@@ -69,6 +73,10 @@ const LOCAL_TOOL_SPECS: LocalToolSpec[] = [
     {tool: MANAGE_PERSONAS_TOOL, handler: managePersonas as ToolHandler, prompt: managePersonasToolPrompt},
 
     {tool: manageMemoryTool, handler: (args, context) => executeManageMemory(args as AiJsonObject & {userId?: number}, context), prompt: manageMemoryToolPrompt},
+    {tool: getMovieTool, handler: getRandomMovie, prompt: getMovieToolPrompt},
+    {tool: getMemeTool, handler: getRandomMeme, prompt: getMemeToolPrompt},
+    {tool: getFactTool, handler: getRandomFact, prompt: getFactToolPrompt},
+    {tool: getHolidaysTool, handler: getTodayHolidays, prompt: getHolidaysToolPrompt},
 ];
 
 function getEnabledLocalToolSpecs(forCreator?: boolean): LocalToolSpec[] {
