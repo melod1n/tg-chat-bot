@@ -1,8 +1,6 @@
 import type {AiTool} from "../tool-types.js";
 import axios from "axios";
 import {toolsLogger} from "./tool-logger.js";
-import type {AiJsonObject} from "../tool-types.js";
-
 const logger = toolsLogger.child("currency-convert");
 
 export const CONVERT_CURRENCY_TOOL_NAME = "convert_currency";
@@ -41,11 +39,11 @@ export const convertCurrencyToolPrompt = [
     "- Never calculate currency conversions from memory — call the tool first.",
     "",
     "Returned data:",
-    "- The tool returns pre-formatted Markdown in a `markdown` field.",
-    "- Use the returned `markdown` content directly — do NOT reformat or rebuild tables.",
+    "- The tool returns a pre-formatted text response.",
+    "- Use the returned text directly — do NOT reformat or rebuild tables.",
     "",
     "After the tool returns:",
-    "- Paste the returned `markdown` content directly into the reply.",
+    "- Paste the returned text directly into the reply.",
     "- Do not modify or reflow the Markdown tables.",
     "- Do not expose raw tool JSON unless asked.",
 ].join("\n");
@@ -100,7 +98,7 @@ function buildConvertMarkdown(
     return lines.join("\n").trimEnd() + "\n";
 }
 
-export async function convertCurrency(args?: {from?: string; amount?: number; to?: string}): Promise<AiJsonObject | undefined> {
+export async function convertCurrency(args?: {from?: string; amount?: number; to?: string}): Promise<string | undefined> {
     const startedAt = Date.now();
     try {
         const from = args?.from;
@@ -132,14 +130,14 @@ export async function convertCurrency(args?: {from?: string; amount?: number; to
 
         if (targets.length === 0) {
             logger.info("no conversion results");
-            return {markdown: ""};
+            return "";
         }
 
         // Sort by value descending
         targets.sort((a, b) => b.value - a.value);
 
         const markdown = buildConvertMarkdown(from, amount, targets, actualDate);
-        return {markdown};
+        return markdown;
     } catch (error) {
         logger.error("failed", {duration: logger.duration(startedAt), error: error instanceof Error ? error.message : String(error)});
         return undefined;

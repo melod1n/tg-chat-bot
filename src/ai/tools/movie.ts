@@ -1,8 +1,6 @@
 import type {AiTool} from "../tool-types.js";
 import axios from "axios";
 import {toolsLogger} from "./tool-logger.js";
-import type {AiJsonObject} from "../tool-types.js";
-
 const logger = toolsLogger.child("movie");
 
 export const GET_MOVIE_TOOL_NAME = "get_movie";
@@ -25,8 +23,8 @@ export const getMovieToolPrompt = [
     "Movie tool rules:",
     `- Use \`${GET_MOVIE_TOOL_NAME}\` whenever the user asks for a movie recommendation, film to watch, or mentions cinema/movies.`,
     "- Call the tool without any arguments.",
-    "- The tool returns pre-formatted Markdown in a `markdown` field.",
-    "- Use the returned `markdown` content directly — do NOT reformat or rebuild.",
+    "- The tool returns a pre-formatted text response.",
+    "- Use the returned text directly — do NOT reformat or rebuild.",
     "- If the user didn't like the movie, call the tool again for another random recommendation.",
     "- Do not expose raw tool JSON unless asked.",
 ].join("\n");
@@ -94,7 +92,7 @@ function buildMarkdown(movie: MovieResult): string {
     return lines.join("\n");
 }
 
-export async function getRandomMovie(): Promise<AiJsonObject | undefined> {
+export async function getRandomMovie(): Promise<string | undefined> {
     const startedAt = Date.now();
     try {
         logger.info("start");
@@ -107,7 +105,7 @@ export async function getRandomMovie(): Promise<AiJsonObject | undefined> {
             return undefined;
         }
         const markdown = buildMarkdown(movie);
-        return {markdown};
+        return markdown;
     } catch (error) {
         logger.error("failed", {duration: logger.duration(startedAt), error: error instanceof Error ? error.message : String(error)});
         return undefined;

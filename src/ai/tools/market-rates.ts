@@ -1,8 +1,6 @@
 import type {AiTool} from "../tool-types.js";
 import axios from "axios";
 import {toolsLogger} from "./tool-logger.js";
-import type {AiJsonObject} from "../tool-types.js";
-
 const logger = toolsLogger.child("market-rates");
 
 export const GET_FINANCIAL_MARKET_DATA_TOOL_NAME = "get_financial_market_data";
@@ -58,13 +56,13 @@ export const getFinancialMarketDataToolPrompt = [
     "- Call without `pairs` to get all rates.",
     "",
     "Returned data:",
-    "- The tool returns pre-formatted Markdown in a `markdown` field.",
-    "- Use the returned `markdown` content directly — do NOT reformat or rebuild tables.",
+    "- The tool returns a pre-formatted text response.",
+    "- Use the returned text directly — do NOT reformat or rebuild tables.",
     "- Two tables are included: fiat (USD → X) and crypto/metals (to USD).",
     "- The `change` column shows 24-hour movement with directional emoji (↗️, ↘️, ➡️).",
     "",
     "After the tool returns:",
-    "- Paste the returned `markdown` content directly into the reply.",
+    "- Paste the returned text directly into the reply.",
     "- Do not modify or reflow the Markdown tables.",
     "- Do not expose raw tool JSON unless asked.",
 ].join("\n");
@@ -188,7 +186,7 @@ function buildMarkdown(items: CurrencyItem[]): string {
     return lines.join("\n").trimEnd() + "\n";
 }
 
-export async function getMarketRates(args?: {pairs?: string[]}): Promise<AiJsonObject | undefined> {
+export async function getMarketRates(args?: {pairs?: string[]}): Promise<string | undefined> {
     const startedAt = Date.now();
     try {
         logger.info("start", {pairs: args?.pairs});
@@ -206,12 +204,12 @@ export async function getMarketRates(args?: {pairs?: string[]}): Promise<AiJsonO
 
         if (items.length === 0) {
             logger.info("no pairs available");
-            return {markdown: ""};
+            return "";
         }
 
         // Items are already sorted by `order` from the API — preserve order
         const markdown = buildMarkdown(items);
-        return {markdown};
+        return markdown;
     } catch (error) {
         logger.error("failed", {duration: logger.duration(startedAt), error: error instanceof Error ? error.message : String(error)});
         return undefined;

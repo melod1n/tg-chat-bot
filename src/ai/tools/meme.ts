@@ -1,8 +1,6 @@
 import type {AiTool} from "../tool-types.js";
 import axios from "axios";
 import {toolsLogger} from "./tool-logger.js";
-import type {AiJsonObject} from "../tool-types.js";
-
 const logger = toolsLogger.child("meme");
 
 export const GET_MEME_TOOL_NAME = "get_meme";
@@ -25,8 +23,8 @@ export const getMemeToolPrompt = [
     "Meme tool rules:",
     `- Use \`${GET_MEME_TOOL_NAME}\` whenever the user asks for a meme, funny picture, прикол, мем, or wants to laugh.`,
     "- Call the tool without any arguments.",
-    "- The tool returns a `markdown` field and an `image_url` field.",
-    "- Show the description and the image URL to the user.",
+    "- The tool returns a pre-formatted text response with the description and image URL.",
+    "- Use the returned text directly — do NOT reformat.",
     "- If the user wants another meme, call the tool again.",
     "- Do not expose raw tool JSON unless asked.",
 ].join("\n");
@@ -52,7 +50,7 @@ function buildMarkdown(meme: MemeResult): string {
     return lines.join("\n");
 }
 
-export async function getRandomMeme(): Promise<AiJsonObject | undefined> {
+export async function getRandomMeme(): Promise<string | undefined> {
     const startedAt = Date.now();
     try {
         logger.info("start");
@@ -65,7 +63,7 @@ export async function getRandomMeme(): Promise<AiJsonObject | undefined> {
             return undefined;
         }
         const markdown = buildMarkdown(meme);
-        return {markdown, image_url: meme.image};
+        return markdown;
     } catch (error) {
         logger.error("failed", {duration: logger.duration(startedAt), error: error instanceof Error ? error.message : String(error)});
         return undefined;

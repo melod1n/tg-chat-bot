@@ -1,8 +1,6 @@
 import type {AiTool} from "../tool-types.js";
 import axios from "axios";
 import {toolsLogger} from "./tool-logger.js";
-import type {AiJsonObject} from "../tool-types.js";
-
 const logger = toolsLogger.child("holiday");
 
 export const GET_HOLIDAYS_TOOL_NAME = "get_holidays";
@@ -32,8 +30,8 @@ export const getHolidaysToolPrompt = [
     `- Use \`${GET_HOLIDAYS_TOOL_NAME}\` whenever the user asks about today's holidays, какой сегодня праздник, что за день сегодня, or what day is today.`,
     "- Pass `type: \"upcoming\"` to get the list of upcoming holidays.",
     "- Pass `type: \"today\"` (or omit) for today's full holiday data.",
-    "- The tool returns pre-formatted Markdown in a `markdown` field.",
-    "- Use the returned `markdown` content directly — do NOT reformat or rebuild.",
+    "- The tool returns a pre-formatted text response.",
+    "- Use the returned text directly — do NOT reformat or rebuild.",
     "- Do not expose raw tool JSON unless asked.",
 ].join("\n");
 
@@ -147,7 +145,7 @@ function buildUpcomingMarkdown(data: UpcomingHoliday[]): string {
     return lines.join("\n").trimEnd() + "\n";
 }
 
-export async function getHolidays(args?: {type?: "today" | "upcoming"}): Promise<AiJsonObject | undefined> {
+export async function getHolidays(args?: {type?: "today" | "upcoming"}): Promise<string | undefined> {
     const startedAt = Date.now();
     try {
         if (args?.type === "upcoming") {
@@ -161,7 +159,7 @@ export async function getHolidays(args?: {type?: "today" | "upcoming"}): Promise
                 return undefined;
             }
             const markdown = buildUpcomingMarkdown(data.data);
-            return {markdown};
+            return markdown;
         }
 
         logger.info("start");
@@ -174,7 +172,7 @@ export async function getHolidays(args?: {type?: "today" | "upcoming"}): Promise
             return undefined;
         }
         const markdown = buildMarkdown(data);
-        return {markdown};
+        return markdown;
     } catch (error) {
         logger.error("failed", {duration: logger.duration(startedAt), error: error instanceof Error ? error.message : String(error)});
         return undefined;

@@ -1,8 +1,6 @@
 import type {AiTool} from "../tool-types.js";
 import axios from "axios";
 import {toolsLogger} from "./tool-logger.js";
-import type {AiJsonObject} from "../tool-types.js";
-
 const logger = toolsLogger.child("currency-history");
 
 export const GET_CURRENCY_HISTORY_TOOL_NAME = "get_currency_history";
@@ -35,11 +33,11 @@ export const getCurrencyHistoryToolPrompt = [
     "- `pair`: the currency pair key (e.g. `usd_to_rub`, `btc_to_usd`).",
     "",
     "Returned data:",
-    "- The tool returns pre-formatted Markdown in a `markdown` field.",
-    "- Use the returned `markdown` content directly — do NOT reformat or rebuild tables.",
+    "- The tool returns a pre-formatted text response.",
+    "- Use the returned text directly — do NOT reformat or rebuild tables.",
     "",
     "After the tool returns:",
-    "- Paste the returned `markdown` content directly into the reply.",
+    "- Paste the returned text directly into the reply.",
     "- Do not modify or reflow the Markdown tables.",
     "- Do not expose raw tool JSON unless asked.",
 ].join("\n");
@@ -79,7 +77,7 @@ function buildHistoryMarkdown(pair: string, items: HistoryItem[]): string {
     return lines.join("\n").trimEnd() + "\n";
 }
 
-export async function getCurrencyHistory(args?: {pair?: string}): Promise<AiJsonObject | undefined> {
+export async function getCurrencyHistory(args?: {pair?: string}): Promise<string | undefined> {
     const startedAt = Date.now();
     try {
         const pair = args?.pair;
@@ -101,7 +99,7 @@ export async function getCurrencyHistory(args?: {pair?: string}): Promise<AiJson
 
         if (!items || items.length === 0) {
             logger.info("no history data");
-            return {markdown: ""};
+            return "";
         }
 
         // Sort newest-first
@@ -110,7 +108,7 @@ export async function getCurrencyHistory(args?: {pair?: string}): Promise<AiJson
         );
 
         const markdown = buildHistoryMarkdown(pair, sorted);
-        return {markdown};
+        return markdown;
     } catch (error) {
         logger.error("failed", {duration: logger.duration(startedAt), error: error instanceof Error ? error.message : String(error)});
         return undefined;

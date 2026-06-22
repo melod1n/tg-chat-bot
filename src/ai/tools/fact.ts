@@ -1,8 +1,6 @@
 import type {AiTool} from "../tool-types.js";
 import axios from "axios";
 import {toolsLogger} from "./tool-logger.js";
-import type {AiJsonObject} from "../tool-types.js";
-
 const logger = toolsLogger.child("fact");
 
 export const GET_FACT_TOOL_NAME = "get_fact";
@@ -25,8 +23,8 @@ export const getFactToolPrompt = [
     "Fact tool rules:",
     `- Use \`${GET_FACT_TOOL_NAME}\` whenever the user asks for a fact, интересный факт, расскажи что-нибудь, or interesting information.`,
     "- Call the tool without any arguments.",
-    "- The tool returns pre-formatted Markdown in a `markdown` field.",
-    "- Use the returned `markdown` content directly — do NOT reformat or rebuild.",
+    "- The tool returns a pre-formatted text response.",
+    "- Use the returned text directly — do NOT reformat or rebuild.",
     "- If the user wants another fact, call the tool again.",
     "- Do not expose raw tool JSON unless asked.",
 ].join("\n");
@@ -51,7 +49,7 @@ function buildMarkdown(fact: FactResult): string {
     return lines.join("\n");
 }
 
-export async function getRandomFact(): Promise<AiJsonObject | undefined> {
+export async function getRandomFact(): Promise<string | undefined> {
     const startedAt = Date.now();
     try {
         logger.info("start");
@@ -64,7 +62,7 @@ export async function getRandomFact(): Promise<AiJsonObject | undefined> {
             return undefined;
         }
         const markdown = buildMarkdown(fact);
-        return {markdown, category: fact.category};
+        return markdown;
     } catch (error) {
         logger.error("failed", {duration: logger.duration(startedAt), error: error instanceof Error ? error.message : String(error)});
         return undefined;
