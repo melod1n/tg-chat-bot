@@ -897,7 +897,8 @@ export async function collectTextMessages(
     responseLanguage: UserAiResponseLanguage,
 ): Promise<{
     chatMessages: AiChatMessage[];
-    imageCount: number
+    imageCount: number;
+    conversationText: string;
 }> {
     const includePythonToolPrompt = Environment.ENABLE_PYTHON_INTERPRETER && msg.from?.id === Environment.CREATOR_ID;
     const snapshot = await buildConversationSnapshot(
@@ -910,8 +911,16 @@ export async function collectTextMessages(
         includePythonToolPrompt,
     );
 
+    // Build full conversation text for trigger matching
+    const conversationText = snapshot.turns
+        .map(t => t.content)
+        .join("\n");
+
     const includeNames = Environment.USE_NAMES_IN_PROMPT && msg.chat.type !== "private";
-    return serializeConversationSnapshot(snapshot, provider, includeNames);
+    return {
+        ...serializeConversationSnapshot(snapshot, provider, includeNames),
+        conversationText,
+    };
 }
 
 export async function transcribeAudioIfNeeded(provider: AiProvider, userId: number | undefined, downloads: AiDownloadedFile[], message: TelegramStreamMessage, signal: AbortSignal, useUserProviderInstanceConfig: boolean = true): Promise<string> {

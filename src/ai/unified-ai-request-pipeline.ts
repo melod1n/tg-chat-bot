@@ -193,7 +193,7 @@ export async function prepareUnifiedAiRequestPipeline(params: {
                     }
 
                     // Match skill triggers against user message for skill/tool gating
-                    const userText = (options.text || "").toLowerCase();
+                    const userText = (collected.conversationText || options.text || "").toLowerCase();
                     const activeSkills = skillContext.getActive(userId);
                     const matchedToolNames: string[] = [];
                     const matchedNames: string[] = [];
