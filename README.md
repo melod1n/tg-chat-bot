@@ -1,6 +1,6 @@
 # Telegram Chat Bot
 
-Bot for Telegram with a lot of commands and AI (Ollama/Mistral/OpenAI/OpenAI-compatible) written in TypeScript + NodeJS/Bun runtime + SQLite/PostgreSQL/in-memory storage
+Bot for Telegram with a lot of commands and AI (Ollama/Mistral/OpenAI/OpenAI-compatible) written in TypeScript + Node.js runtime + SQLite/PostgreSQL/in-memory storage
 
 ## Quick Start
 
@@ -14,7 +14,7 @@ cp .env.example .env
 **With Bun (Recommended):**
 ```bash
 bun install
-bun run build && bun start
+bun run build && bun run start
 ```
 
 **With Node.js:**
