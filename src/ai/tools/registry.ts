@@ -5,6 +5,8 @@ import {dateTimeToolPrompt, getCurrentDateTime, getCurrentDateTimeTool} from "./
 import {shellExecute, shellExecuteTool, shellExecuteToolPrompt} from "./shell.js";
 import {getWeather, getWeatherTool, weatherToolPrompt} from "./weather.js";
 import {getFinancialMarketData as getFinancialMarketDataTool, getMarketRates, getFinancialMarketDataToolPrompt} from "./market-rates.js";
+import {convertCurrency, convertCurrencyTool, convertCurrencyToolPrompt} from "./currency-convert.js";
+import {getCurrencyHistory, getCurrencyHistoryTool, getCurrencyHistoryToolPrompt} from "./currency-history.js";
 import {pythonInterpreterTool, pythonInterpreterToolPrompt, runPythonInterpreter} from "./python-interpretator.js";
 import type {PYTHON_INTERPRETER_TOOL_NAME} from "./python-interpretator.js";
 import {manageFiles, manageFilesTool, manageFilesToolPrompt} from "./manage-files.js";
@@ -61,6 +63,8 @@ const FILE_TOOL_ENABLED = () => Boolean(Environment.FILE_TOOLS_ROOT_DIR && Envir
 const LOCAL_TOOL_SPECS: LocalToolSpec[] = [
     {tool: getCurrentDateTimeTool, handler: getCurrentDateTime, prompt: dateTimeToolPrompt},
     {tool: getFinancialMarketDataTool, handler: getMarketRates, prompt: getFinancialMarketDataToolPrompt},
+    {tool: convertCurrencyTool, handler: convertCurrency, prompt: convertCurrencyToolPrompt},
+    {tool: getCurrencyHistoryTool, handler: getCurrencyHistory, prompt: getCurrencyHistoryToolPrompt},
     {tool: getWeatherTool, handler: getWeather, prompt: weatherToolPrompt, enabled: () => Boolean(Environment.OPEN_WEATHER_MAP_API_KEY)},
     {tool: webSearchTool, handler: webSearch, prompt: webSearchToolPrompt, enabled: () => Boolean(Environment.BRAVE_SEARCH_API_KEY)},
     {tool: shellExecuteTool, handler: shellExecute, prompt: shellExecuteToolPrompt, creatorOnly: true, enabled: () => Environment.ENABLE_UNSAFE_EVAL},

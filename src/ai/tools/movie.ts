@@ -76,6 +76,7 @@ function buildMarkdown(movie: MovieResult): string {
 
     const lines: string[] = [];
     lines.push(`🎬 *${titleLine}* (${year}) ⭐ ${movie.vote_average}/10 (голосов: ${movie.vote_count})`);
+    lines.push(`🖼️ ![Постер](${movie.poster_path})`);
     lines.push(`🎭 Жанры: ${movie.genres.join(", ")}`);
     lines.push("");
     lines.push(movie.overview);
@@ -89,8 +90,6 @@ function buildMarkdown(movie: MovieResult): string {
         }
         lines.push("");
     }
-
-    lines.push(`🖼️ ![Постер](${movie.poster_path})`);
 
     return lines.join("\n");
 }
