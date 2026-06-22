@@ -130,13 +130,13 @@ function formatChange(stats: Stats24h): string {
     const direction = stats.direction;
     const percent = stats.percent;
     if (direction === "up") {
-        if (percent !== undefined && percent !== 0) {
+        if (percent !== undefined && Math.abs(percent) >= 0.05) {
             return `\u2197\ufe0f +${percent.toFixed(1)}%`; // ↗️
         }
         return "\u2197\ufe0f"; // ↗️
     }
     if (direction === "down") {
-        if (percent !== undefined && percent !== 0) {
+        if (percent !== undefined && Math.abs(percent) >= 0.05) {
             return `\u2198\ufe0f ${percent.toFixed(1)}%`; // ↘️
         }
         return "\u2198\ufe0f"; // ↘️
