@@ -153,8 +153,9 @@ function buildCryptoRow(item: CurrencyItem): string {
 }
 
 function buildMarkdown(items: CurrencyItem[]): string {
-    const fiatItems = items.filter(i => i.type === "fiat");
-    const cryptoItems = items.filter(i => i.type === "crypto");
+    // XAU (gold) and TON (GRAM) belong to crypto/metals section regardless of API type
+    const fiatItems = items.filter(i => i.type === "fiat" && i.key !== "xau_to_usd" && i.key !== "ton_to_usd");
+    const cryptoItems = items.filter(i => i.type === "crypto" || i.key === "xau_to_usd" || i.key === "ton_to_usd");
 
     const dateStr = new Date().toLocaleDateString("ru-RU");
 
