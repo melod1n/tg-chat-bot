@@ -18,7 +18,7 @@ import {managePersonas, managePersonasToolPrompt, MANAGE_PERSONAS_TOOL} from "./
 import {getMovieTool, getMovieToolPrompt, getRandomMovie} from "./movie.js";
 import {getMemeTool, getMemeToolPrompt, getRandomMeme} from "./meme.js";
 import {getFactTool, getFactToolPrompt, getRandomFact} from "./fact.js";
-import {getHolidaysTool, getHolidaysToolPrompt, getTodayHolidays} from "./holiday.js";
+import {getHolidaysTool, getHolidaysToolPrompt, getHolidays} from "./holiday.js";
 
 type LocalToolSpec = {
     tool: AiTool;
@@ -80,7 +80,7 @@ const LOCAL_TOOL_SPECS: LocalToolSpec[] = [
     {tool: getMovieTool, handler: getRandomMovie, prompt: getMovieToolPrompt},
     {tool: getMemeTool, handler: getRandomMeme, prompt: getMemeToolPrompt},
     {tool: getFactTool, handler: getRandomFact, prompt: getFactToolPrompt},
-    {tool: getHolidaysTool, handler: getTodayHolidays, prompt: getHolidaysToolPrompt},
+    {tool: getHolidaysTool, handler: getHolidays, prompt: getHolidaysToolPrompt},
 ];
 
 function getEnabledLocalToolSpecs(forCreator?: boolean): LocalToolSpec[] {

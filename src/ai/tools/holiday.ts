@@ -12,10 +12,16 @@ export const getHolidaysTool = {
     function: {
         name: GET_HOLIDAYS_TOOL_NAME,
         description:
-            "Get today's holidays, historical events, and notable birthdays. Use when the user asks 'what holiday is today', 'what day is today', or about holidays/events. Returns pre-formatted Markdown.",
+            "Get holidays, historical events, and notable birthdays. Use when the user asks 'what holiday is today', 'what day is today', 'what holidays are upcoming', or about holidays/events. Supports both 'today' and 'upcoming' modes. Returns pre-formatted Markdown.",
         parameters: {
             type: "object",
-            properties: {},
+            properties: {
+                type: {
+                    type: "string",
+                    enum: ["today", "upcoming"],
+                    description: "Type of holidays to fetch: 'today' for today's holidays + events + birthdays, 'upcoming' for upcoming holidays list. Defaults to 'today'.",
+                },
+            },
             required: [],
         },
     },
@@ -24,7 +30,8 @@ export const getHolidaysTool = {
 export const getHolidaysToolPrompt = [
     "Holidays tool rules:",
     `- Use \`${GET_HOLIDAYS_TOOL_NAME}\` whenever the user asks about today's holidays, какой сегодня праздник, что за день сегодня, or what day is today.`,
-    "- Call the tool without any arguments.",
+    "- Pass `type: \"upcoming\"` to get the list of upcoming holidays.",
+    "- Pass `type: \"today\"` (or omit) for today's full holiday data.",
     "- The tool returns pre-formatted Markdown in a `markdown` field.",
     "- Use the returned `markdown` content directly — do NOT reformat or rebuild.",
     "- Do not expose raw tool JSON unless asked.",
@@ -76,6 +83,17 @@ interface ApiResponse {
     cached_at: string;
 }
 
+interface UpcomingHoliday {
+    name: string;
+    is_primary: boolean;
+    description: string;
+}
+
+interface UpcomingApiResponse {
+    status: string;
+    data: UpcomingHoliday[];
+}
+
 function trimDescription(description: string): string {
     // Take only the first paragraph — up to the first blank line or the first sentence
     // about a specific holiday that starts a new section.
@@ -119,9 +137,33 @@ function buildMarkdown(data: HolidayResult): string {
     return lines.join("\n").trimEnd() + "\n";
 }
 
-export async function getTodayHolidays(): Promise<AiJsonObject | undefined> {
+function buildUpcomingMarkdown(data: UpcomingHoliday[]): string {
+    const lines: string[] = [];
+    lines.push("🔜 *Ближайшие праздники:*");
+    lines.push("");
+    for (const h of data) {
+        lines.push(`• ${h.name}`);
+    }
+    return lines.join("\n").trimEnd() + "\n";
+}
+
+export async function getHolidays(args?: {type?: "today" | "upcoming"}): Promise<AiJsonObject | undefined> {
     const startedAt = Date.now();
     try {
+        if (args?.type === "upcoming") {
+            logger.info("start upcoming");
+            const response = await axios.get<UpcomingApiResponse>("https://apid.r00t.top/api/v2/holidays/upcoming");
+            logger.debug("done upcoming", {duration: logger.duration(startedAt), status: response.status});
+
+            const data = response.data;
+            if (!data?.data) {
+                logger.info("no upcoming holiday data returned");
+                return undefined;
+            }
+            const markdown = buildUpcomingMarkdown(data.data);
+            return {markdown};
+        }
+
         logger.info("start");
         const response = await axios.get<ApiResponse>("https://apid.r00t.top/api/v2/holidays/today");
         logger.debug("done", {duration: logger.duration(startedAt), status: response.status});
