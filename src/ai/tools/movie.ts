@@ -90,7 +90,7 @@ function buildMarkdown(movie: MovieResult): string {
         lines.push("");
     }
 
-    lines.push(`🖼️ Постер: ${movie.poster_path}`);
+    lines.push(`🖼️ ![Постер](${movie.poster_path})`);
 
     return lines.join("\n");
 }
