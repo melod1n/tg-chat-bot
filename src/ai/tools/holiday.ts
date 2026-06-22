@@ -19,6 +19,10 @@ export const getHolidaysTool = {
                     enum: ["today", "upcoming"],
                     description: "Type of holidays to fetch: 'today' for today's holidays + events + birthdays, 'upcoming' for upcoming holidays list. Defaults to 'today'.",
                 },
+                date: {
+                    type: "string",
+                    description: "Optional date to query holidays for (format: MM-DD or DD.MM). NOTE: the API only supports today and upcoming — date-specific queries are not available. If the user asks for a specific date, you may still pass the date parameter, but be aware the result will show today's data.",
+                },
             },
             required: [],
         },
@@ -33,6 +37,9 @@ export const getHolidaysToolPrompt = [
     "- The tool returns a pre-formatted text response.",
     "- Use the returned text directly — do NOT reformat or rebuild.",
     "- Do not expose raw tool JSON unless asked.",
+    "- If the user asks for holidays on a specific date (e.g. \"праздники 8 марта\"), pass the `date` parameter. The tool will handle the limitation gracefully.",
+    "- The API only supports today and upcoming — it cannot retrieve historical or future holidays for specific dates.",
+    "- If the tool response contains an ⚠️ note about date limitation, relay that information to the user.",
 ].join("\n");
 
 interface HolidayItem {
@@ -145,9 +152,26 @@ function buildUpcomingMarkdown(data: UpcomingHoliday[]): string {
     return lines.join("\n").trimEnd() + "\n";
 }
 
-export async function getHolidays(args?: {type?: "today" | "upcoming"}): Promise<string | undefined> {
+function isToday(dateStr: string): boolean {
+    const now = new Date();
+    const m = now.getMonth() + 1;
+    const d = now.getDate();
+    const variants = [
+        `${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`,
+        `${m}-${d}`,
+        `${String(d).padStart(2, "0")}.${String(m).padStart(2, "0")}`,
+        `${d}.${m}`,
+    ];
+    return variants.includes(dateStr);
+}
+
+export async function getHolidays(args?: {type?: "today" | "upcoming", date?: string}): Promise<string | undefined> {
     const startedAt = Date.now();
     try {
+        const warning = args?.date && !isToday(args.date)
+            ? `⚠️ *Запрос на ${args.date}:* API поддерживает только сегодня и upcoming. Показаны данные на сегодня:\n\n`
+            : "";
+
         if (args?.type === "upcoming") {
             logger.info("start upcoming");
             const response = await axios.get<UpcomingApiResponse>("https://apid.r00t.top/api/v2/holidays/upcoming");
@@ -159,7 +183,7 @@ export async function getHolidays(args?: {type?: "today" | "upcoming"}): Promise
                 return undefined;
             }
             const markdown = buildUpcomingMarkdown(data.data);
-            return markdown;
+            return warning + markdown;
         }
 
         logger.info("start");
@@ -172,7 +196,7 @@ export async function getHolidays(args?: {type?: "today" | "upcoming"}): Promise
             return undefined;
         }
         const markdown = buildMarkdown(data);
-        return markdown;
+        return warning + markdown;
     } catch (error) {
         logger.error("failed", {duration: logger.duration(startedAt), error: error instanceof Error ? error.message : String(error)});
         return undefined;
