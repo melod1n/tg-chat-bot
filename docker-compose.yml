@@ -12,4 +12,4 @@ services:
       - PGID=1000
       - TZ=Europe/Moscow
     volumes:
-      - ./config:/config
+      - ./data:/data

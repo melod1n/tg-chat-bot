@@ -7,6 +7,7 @@ RUN npm ci
 
 COPY src ./src
 COPY assets ./assets
+COPY skills ./skills
 
 RUN npx tsc -p tsconfig.build.json
 
@@ -20,6 +21,8 @@ ENV IS_DOCKER=true
 
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
+
+RUN mkdir -p data && chown node:node data
 
 USER node
 
