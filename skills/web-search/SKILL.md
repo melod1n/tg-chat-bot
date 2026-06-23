@@ -1,16 +1,6 @@
 ---
 name: web-search
 description: Web search and current information lookup through web_search.
-triggers:
-  - web search
-  - search the web
-  - current information
-  - recent events
-  - documentation
-  - docs
-  - news
-  - source lookup
-  - look up online
 tools:
   - web_search
 category: 🔧 System
