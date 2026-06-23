@@ -1819,7 +1819,7 @@ export async function processNewMessage(msg: Message, isGuest?: boolean): Promis
                 return mention.toLowerCase() === `@${botUser.username?.toLowerCase()}`;
             });
 
-            const hasVoiceLikeAttachment = msg.voice || msg.video_note || msg.audio || msg.video;
+            const hasVoiceLikeAttachment = msg.voice || msg.video_note;
 
             if (!isReplyToBot && !hasPrefix && !hasBotMention && !hasVoiceLikeAttachment) {
                 messageLogger.debug("message.skipped.not_addressed", {chatId: msg.chat.id, messageId: msg.message_id});

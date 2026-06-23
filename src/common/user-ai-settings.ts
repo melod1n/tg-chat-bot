@@ -423,13 +423,13 @@ export function getMediaBehaviorLabel(value: UserAiMediaBehavior): string {
         case AI_MEDIA_BEHAVIOR_IGNORE:
             return "Ignore";
         case AI_MEDIA_BEHAVIOR_PRIVATE_REPLY:
-            return "Personal chat only / Reply only";
+            return "Private chat only / Reply only";
         case AI_MEDIA_BEHAVIOR_PRIVATE_ANY:
-            return "Personal chat only / Any message";
+            return "Private chat only / Any message";
         case AI_MEDIA_BEHAVIOR_CHAT_REPLY:
-            return "Chat only / Reply only";
+            return "Everywhere / Reply only";
         case AI_MEDIA_BEHAVIOR_CHAT_ANY:
-            return "Chat only / Any message";
+            return "Everywhere / Any message";
     }
 }
 
@@ -489,26 +489,33 @@ function shouldUpdateChatOnlyMode(user: StoredUser | null, value: boolean): bool
 }
 
 function shouldUpdateVoiceLikeMediaBehavior(user: StoredUser | null, value: UserAiMediaBehavior): boolean {
-    return user?.aiVoiceLikeMediaBehavior !== value;
+    return resolveStoredMediaBehavior(user?.aiVoiceLikeMediaBehavior, user?.aiIgnoreVoiceMessages) !== value;
 }
 
 function shouldUpdateVideoMediaBehavior(user: StoredUser | null, value: UserAiMediaBehavior): boolean {
-    return user?.aiVideoMediaBehavior !== value;
+    return resolveStoredMediaBehavior(user?.aiVideoMediaBehavior, user?.aiIgnoreVideoMessages) !== value;
 }
 
 function shouldUpdateIgnoreVoiceMessages(user: StoredUser | null, value: boolean): boolean {
-    return user?.aiIgnoreVoiceMessages !== value;
+    const current = user?.aiIgnoreVoiceMessages;
+    const behavior = resolveStoredMediaBehavior(user?.aiVoiceLikeMediaBehavior, current);
+    return current !== value || (behavior === AI_MEDIA_BEHAVIOR_IGNORE) !== value;
 }
 
 function shouldUpdateIgnoreVideoMessages(user: StoredUser | null, value: boolean): boolean {
-    return user?.aiIgnoreVideoMessages !== value;
+    const current = user?.aiIgnoreVideoMessages;
+    const behavior = resolveStoredMediaBehavior(user?.aiVideoMediaBehavior, current);
+    return current !== value || (behavior === AI_MEDIA_BEHAVIOR_IGNORE) !== value;
 }
 
 function resolveStoredMediaBehavior(value: string | undefined, legacyIgnore: boolean | undefined): UserAiMediaBehavior | undefined {
     const normalized = normalizeAiMediaBehavior(value);
     if (normalized) return normalized;
     if (value !== undefined) return undefined;
-    return legacyIgnore ? AI_MEDIA_BEHAVIOR_IGNORE : undefined;
+    if (legacyIgnore !== undefined) {
+        return legacyIgnore ? AI_MEDIA_BEHAVIOR_IGNORE : AI_MEDIA_BEHAVIOR_CHAT_ANY;
+    }
+    return AI_MEDIA_BEHAVIOR_IGNORE;
 }
 
 function contextSizeChoiceToStored(choice: UserAiContextSizeChoice): number | undefined {
@@ -541,10 +548,10 @@ export async function ensureValidUserAiSettings(userId: number): Promise<Effecti
     let voiceMode = normalizeAiVoiceMode(user?.aiVoiceMode) ?? DEFAULT_AI_VOICE_MODE;
     let imageOutputMode = normalizeAiImageOutputMode(user?.aiImageOutputMode) ?? DEFAULT_AI_IMAGE_OUTPUT_MODE;
     let chatOnlyMode = user?.aiChatOnlyMode ?? false;
-    const ignoreVoiceMessages = true;
-    const ignoreVideoMessages = true;
-    const voiceLikeMediaBehavior = AI_MEDIA_BEHAVIOR_IGNORE;
-    const videoMediaBehavior = AI_MEDIA_BEHAVIOR_IGNORE;
+    const voiceLikeMediaBehavior = resolveStoredMediaBehavior(user?.aiVoiceLikeMediaBehavior, user?.aiIgnoreVoiceMessages) ?? AI_MEDIA_BEHAVIOR_IGNORE;
+    const videoMediaBehavior = resolveStoredMediaBehavior(user?.aiVideoMediaBehavior, user?.aiIgnoreVideoMessages) ?? AI_MEDIA_BEHAVIOR_IGNORE;
+    const ignoreVoiceMessages = voiceLikeMediaBehavior === AI_MEDIA_BEHAVIOR_IGNORE;
+    const ignoreVideoMessages = videoMediaBehavior === AI_MEDIA_BEHAVIOR_IGNORE;
 
     if (!availableProviderChoices.includes(providerChoice)) {
         providerChoice = availableProviderChoices[1] ?? DEFAULT_AI_PROVIDER_CHOICE;
@@ -859,6 +866,7 @@ export async function setUserAiVoiceLikeMediaBehavior(userId: number, behavior: 
 
     await UserStore.updateSettings(userId, {
         aiVoiceLikeMediaBehavior: behavior,
+        aiIgnoreVoiceMessages: behavior === AI_MEDIA_BEHAVIOR_IGNORE,
     });
 
     return {ok: true, settings: await ensureValidUserAiSettings(userId)};
@@ -873,6 +881,7 @@ export async function setUserAiVideoMediaBehavior(userId: number, behavior: User
 
     await UserStore.updateSettings(userId, {
         aiVideoMediaBehavior: behavior,
+        aiIgnoreVideoMessages: behavior === AI_MEDIA_BEHAVIOR_IGNORE,
     });
 
     return {ok: true, settings: await ensureValidUserAiSettings(userId)};

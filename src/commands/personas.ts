@@ -26,6 +26,10 @@ export class Personas extends Command {
 
         const lines: string[] = [];
 
+        if (!Environment.ENABLE_PERSONAS) {
+            lines.push("🚫 *Personas are disabled by environment.*", "");
+        }
+
         // Active persona header
         if (activeName) {
             const activePersona = personaRegistry.get(activeName) ?? personaRegistry.getUserPersona(msg.from.id, activeName);

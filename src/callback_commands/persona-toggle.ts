@@ -4,6 +4,7 @@ import {personaContext} from "../personas/context.js";
 import {personaRegistry} from "../personas/registry.js";
 import {hydrateUserPersonas} from "../personas/hydrate-user-personas.js";
 import {bot} from "../index.js";
+import {Environment} from "../common/environment.js";
 
 const PERSONA_TOGGLE_PREFIX = "/persona_toggle";
 
@@ -60,6 +61,22 @@ export class PersonaToggle extends CallbackCommand {
             return;
         }
 
+        if (action === "toggle_enabled") {
+            await hydrateUserPersonas(userId);
+            if (Environment.ENABLE_PERSONAS) {
+                personaContext.setEnabled(userId, !personaContext.isUserEnabled(userId));
+            }
+            const keyboard = buildPersonasKeyboard(userId);
+            try {
+                await bot.editMessageReplyMarkup({
+                    chat_id: query.message.chat.id,
+                    message_id: query.message.message_id,
+                    reply_markup: keyboard,
+                });
+            } catch { /* ignore */ }
+            return;
+        }
+
         // Toggle persona: /persona_toggle <type> <name>
         if (parts.length < 3) return;
         const type = parts[1] as "system" | "user";
@@ -98,6 +115,14 @@ export function buildPersonasKeyboard(userId: number): InlineKeyboardMarkup {
     const flat: InlineKeyboardMarkup["inline_keyboard"][number] = [];
 
     const activeName = personaContext.getActive(userId);
+    const enabled = personaContext.isUserEnabled(userId);
+
+    flat.push({
+        text: Environment.ENABLE_PERSONAS
+            ? enabled ? "⏸ Disable personas" : "▶ Enable personas"
+            : "🚫 Personas disabled by env",
+        callback_data: `${PERSONA_TOGGLE_PREFIX} toggle_enabled`,
+    });
 
     // System personas
     const systemPersonas = personaRegistry.list();

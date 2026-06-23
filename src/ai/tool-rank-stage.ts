@@ -7,6 +7,7 @@ import {allToolSchemaNames, toolSchemaNames} from "./tool-schema-utils.js";
 import {resolveToolRankerFallbackSelection} from "./tool-ranker-fallback.js";
 import type {ToolRanker} from "./unified-ai-runner.tool-ranker.js";
 import type {PipelineAuditEvent} from "./user-request-pipeline/types.js";
+import {aiLog} from "../logging/ai-logger.js";
 
 function latestUserText(messages: readonly { role?: string; content?: unknown }[]): string {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -125,6 +126,13 @@ export async function runToolRankStage(params: {
                 selectedTools: selection.toolNames,
                 usedRanker: false,
             });
+            aiLog("info", "tool_rank.selected", {
+                provider: params.provider,
+                model: params.model,
+                availableTools: allToolSchemaNames(params.availableTools),
+                selectedTools: selection.toolNames,
+                usedRanker: false,
+            });
 
             return {
                 filteredTools: filterSelectedTools(selection.toolNames),
@@ -153,6 +161,13 @@ export async function runToolRankStage(params: {
             round: params.round,
             startedAt,
             startedAtIso,
+            availableTools: allToolSchemaNames(params.availableTools),
+            selectedTools: selection.toolNames,
+            usedRanker: selection.usedRanker,
+        });
+        aiLog("info", "tool_rank.selected", {
+            provider: params.provider,
+            model: params.model,
             availableTools: allToolSchemaNames(params.availableTools),
             selectedTools: selection.toolNames,
             usedRanker: selection.usedRanker,

@@ -274,10 +274,10 @@ export function buildUserSettingsKeyboard(settings: EffectiveUserAiSettings, scr
                 text: Environment.getUserSettingsFieldText(Environment.userSettingsContextSizeButtonPrefix, getContextSizeLabel(settings.contextSizeChoice)),
                 callback_data: callbackData(settings, "contextSize")
             }],
-            [{
-                text: Environment.getUserSettingsFieldText(Environment.userSettingsVoiceModeButtonPrefix, getVoiceModeLabel(settings.voiceMode)),
-                callback_data: callbackData(settings, "voiceMode")
-            }],
+            // [{
+            //     text: Environment.getUserSettingsFieldText(Environment.userSettingsVoiceModeButtonPrefix, getVoiceModeLabel(settings.voiceMode)),
+            //     callback_data: callbackData(settings, "voiceMode")
+            // }],
             [{
                 text: Environment.getUserSettingsFieldText(Environment.userSettingsVoiceCategoryLabel, Environment.userSettingsVoiceSettingsLabel),
                 callback_data: callbackData(settings, "voiceSettings")

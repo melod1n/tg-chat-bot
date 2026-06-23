@@ -8,6 +8,7 @@ import {asNonEmptyString} from "./utils.js";
 import {toolsLogger} from "./tool-logger.js";
 import type {AiJsonObject, AiJsonValue, AiTool} from "../tool-types.js";
 import type {SkillFrontmatter, LoadedSkill} from "../../skills/types.js";
+import {removeDisabledSkill} from "../../persistence/user-skill-state.js";
 
 const logger = toolsLogger.child("manage-user-skills");
 
@@ -17,6 +18,45 @@ function getUserSkillsDir(userId: number): string {
 
 function validateSkillName(name: string): boolean {
     return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(name);
+}
+
+function normalizeStringArray(value: unknown): string[] | undefined {
+    if (!Array.isArray(value)) return undefined;
+    const items = value.map(item => typeof item === "string" ? item.trim() : "").filter(Boolean);
+    return items.length ? items : undefined;
+}
+
+function parseTriggers(value: unknown): string[] | undefined {
+    if (typeof value === "string") {
+        const triggers = value.split(",").map(s => s.trim()).filter(Boolean);
+        return triggers.length ? triggers : undefined;
+    }
+    return normalizeStringArray(value);
+}
+
+function hasArg(args: AiJsonObject | undefined, key: string): boolean {
+    return Object.prototype.hasOwnProperty.call(args ?? {}, key);
+}
+
+function serializeSkillFile(frontmatter: SkillFrontmatter, content: string): string {
+    const lines = [
+        "---",
+        `name: ${frontmatter.name}`,
+        `description: ${frontmatter.description}`,
+    ];
+
+    if (frontmatter.triggers?.length) {
+        lines.push("triggers:", ...frontmatter.triggers.map(t => `  - ${t}`));
+    }
+    if (frontmatter.tools?.length) {
+        lines.push("tools:", ...frontmatter.tools.map(t => `  - ${t}`));
+    }
+    if (frontmatter.category) {
+        lines.push(`category: ${frontmatter.category}`);
+    }
+
+    lines.push("---", "", content);
+    return lines.join("\n");
 }
 
 async function readSkillFile(userId: number, name: string): Promise<LoadedSkill | null> {
@@ -29,7 +69,7 @@ async function readSkillFile(userId: number, name: string): Promise<LoadedSkill 
         if (fileStat.isFile()) {
             const raw = await readFile(newPath, "utf-8");
             const parsed = parseFrontmatter(raw);
-            if (parsed) return { frontmatter: parsed.frontmatter as unknown as SkillFrontmatter, content: parsed.content, path: newPath, tools: (parsed.frontmatter.tools as string[]) ?? [] };
+            if (parsed) return { frontmatter: parsed.frontmatter as unknown as SkillFrontmatter, content: parsed.content, path: newPath, tools: normalizeStringArray(parsed.frontmatter.tools) ?? [] };
         }
     } catch { /* fall through */ }
 
@@ -40,7 +80,7 @@ async function readSkillFile(userId: number, name: string): Promise<LoadedSkill 
         if (fileStat.isFile()) {
             const raw = await readFile(oldPath, "utf-8");
             const parsed = parseFrontmatter(raw);
-            if (parsed) return { frontmatter: parsed.frontmatter as unknown as SkillFrontmatter, content: parsed.content, path: oldPath, tools: (parsed.frontmatter.tools as string[]) ?? [] };
+            if (parsed) return { frontmatter: parsed.frontmatter as unknown as SkillFrontmatter, content: parsed.content, path: oldPath, tools: normalizeStringArray(parsed.frontmatter.tools) ?? [] };
         }
     } catch { /* fall through */ }
 
@@ -51,7 +91,7 @@ async function readSkillFile(userId: number, name: string): Promise<LoadedSkill 
         if (fileStat.isFile()) {
             const raw = await readFile(systemPath, "utf-8");
             const parsed = parseFrontmatter(raw);
-            if (parsed) return { frontmatter: parsed.frontmatter as unknown as SkillFrontmatter, content: parsed.content, path: systemPath, tools: (parsed.frontmatter.tools as string[]) ?? [] };
+            if (parsed) return { frontmatter: parsed.frontmatter as unknown as SkillFrontmatter, content: parsed.content, path: systemPath, tools: normalizeStringArray(parsed.frontmatter.tools) ?? [] };
         }
     } catch { /* fall through */ }
 
@@ -85,7 +125,7 @@ export const manageUserSkillsTool = {
                 },
                 triggers: {
                     type: "string",
-                    description: "Comma-separated trigger words. Optional for create/update. Example: 'python, django, orm'"
+                    description: "Comma-separated trigger words. Optional for create/update. Example: 'python, django, orm'. On update, an empty string clears triggers."
                 },
                 level: {
                     type: "string",
@@ -114,7 +154,7 @@ export async function manageUserSkills(args?: AiJsonObject): Promise<AiJsonValue
                 let entries: string[];
                 try { entries = await readdir(dir); } catch { entries = []; }
                 const seen = new Set<string>();
-                const skills: Array<{name: string; description: string; level: string}> = [];
+                const skills: Array<{name: string; description: string; level: string; triggers?: string[]}> = [];
 
                 // First pass: check subdirectories for SKILL.md (new format)
                 for (const entry of entries) {
@@ -126,7 +166,7 @@ export async function manageUserSkills(args?: AiJsonObject): Promise<AiJsonValue
                             if (seen.has(skillName)) continue;
                             seen.add(skillName);
                             const loaded = await readSkillFile(userId, skillName);
-                            skills.push({ name: skillName, description: loaded?.frontmatter.description ?? "", level: "user" });
+                            skills.push({ name: skillName, description: loaded?.frontmatter.description ?? "", level: "user", triggers: parseTriggers(loaded?.frontmatter.triggers) ?? [] });
                         }
                     } catch { /* skip */ }
                 }
@@ -138,7 +178,7 @@ export async function manageUserSkills(args?: AiJsonObject): Promise<AiJsonValue
                     if (seen.has(skillName)) continue;
                     seen.add(skillName);
                     const loaded = await readSkillFile(userId, skillName);
-                    skills.push({ name: skillName, description: loaded?.frontmatter.description ?? "", level: "user" });
+                    skills.push({ name: skillName, description: loaded?.frontmatter.description ?? "", level: "user", triggers: parseTriggers(loaded?.frontmatter.triggers) ?? [] });
                 }
 
                 // Third pass: scan system skills directory
@@ -159,7 +199,7 @@ export async function manageUserSkills(args?: AiJsonObject): Promise<AiJsonValue
                         try {
                             const raw = await readFile(skillMdPath, "utf-8");
                             const parsed = parseFrontmatter(raw);
-                            skills.push({ name: skillName, description: (parsed?.frontmatter.description as string) ?? "", level: "system" });
+                            skills.push({ name: skillName, description: (parsed?.frontmatter.description as string) ?? "", level: "system", triggers: parseTriggers(parsed?.frontmatter.triggers) ?? [] });
                         } catch { /* skip malformed system skill */ }
                     } catch { /* skip */ }
                 }
@@ -172,7 +212,7 @@ export async function manageUserSkills(args?: AiJsonObject): Promise<AiJsonValue
                 if (!validateSkillName(name)) return { success: false, error: "Invalid skill name. Use kebab-case: lowercase letters, numbers, hyphens." };
                 const loaded = await readSkillFile(userId, name);
                 if (!loaded) return { success: false, error: `Skill '${name}' not found` };
-                return { success: true, skill: { name: loaded.frontmatter.name, description: loaded.frontmatter.description, content: loaded.content, triggers: loaded.frontmatter.triggers } };
+                return { success: true, skill: { name: loaded.frontmatter.name, description: loaded.frontmatter.description, content: loaded.content, triggers: parseTriggers(loaded.frontmatter.triggers) } };
             }
             
             case "create": {
@@ -217,23 +257,12 @@ export async function manageUserSkills(args?: AiJsonObject): Promise<AiJsonValue
 
                 await mkdir(path.dirname(filePath), { recursive: true });
 
-                const triggersRaw = asNonEmptyString(args?.triggers) ?? "";
-                const triggers = triggersRaw ? triggersRaw.split(",").map(s => s.trim()).filter(Boolean) : undefined;
-
-                const fileContent = [
-                    "---",
-                    `name: ${name}`,
-                    `description: ${description}`,
-                    triggers ? (triggers.length ? `triggers:\n${triggers.map(t => `  - ${t}`).join("\n")}` : "") : "",
-                    `category: ${category}`,
-                    "---",
-                    "",
-                    content,
-                ].filter(Boolean).join("\n");
+                const triggers = parseTriggers(args?.triggers);
+                const frontmatter: SkillFrontmatter = { name, description, triggers, category };
+                const fileContent = serializeSkillFile(frontmatter, content);
 
                 await writeFile(filePath, fileContent, "utf-8");
 
-                const frontmatter: SkillFrontmatter = { name, description, triggers, category };
                 const loadedSkill: LoadedSkill = { frontmatter, content, path: filePath, tools: [] };
 
                 if (isSystem) {
@@ -243,6 +272,7 @@ export async function manageUserSkills(args?: AiJsonObject): Promise<AiJsonValue
                 }
 
                 // Auto-activate the newly created skill
+                await removeDisabledSkill(userId, name);
                 skillContext.activate(userId, name, "user");
 
                 logger.debug("create.done", { userId, name, level: isSystem ? "system" : "user" });
@@ -258,10 +288,9 @@ export async function manageUserSkills(args?: AiJsonObject): Promise<AiJsonValue
 
                 const newDescription = asNonEmptyString(args?.description) ?? existing.frontmatter.description;
                 const newContent = asNonEmptyString(args?.content) ?? existing.content;
-                const triggersRaw = asNonEmptyString(args?.triggers);
-                const newTriggers = triggersRaw !== undefined
-                    ? (triggersRaw ? triggersRaw.split(",").map(s => s.trim()).filter(Boolean) : undefined)
-                    : existing.frontmatter.triggers;
+                const newTriggers = hasArg(args, "triggers")
+                    ? parseTriggers(args?.triggers)
+                    : parseTriggers(existing.frontmatter.triggers);
 
                 const isSystemSkill = existing.path.startsWith(path.resolve("skills") + path.sep);
                 if (isSystemSkill && userId !== Environment.CREATOR_ID) {
@@ -273,18 +302,10 @@ export async function manageUserSkills(args?: AiJsonObject): Promise<AiJsonValue
                     ? existing.path
                     : path.join(getUserSkillsDir(userId), name, "SKILL.md");
 
-                const category = isSystemSkill ? "🤖 System" : "👤 Personal";
-
-                const fileContent = [
-                    "---",
-                    `name: ${name}`,
-                    `description: ${newDescription}`,
-                    newTriggers?.length ? `triggers:\n${newTriggers.map(t => `  - ${t}`).join("\n")}` : "",
-                    `category: ${category}`,
-                    "---",
-                    "",
-                    newContent,
-                ].filter(Boolean).join("\n");
+                const tools = normalizeStringArray(existing.frontmatter.tools) ?? existing.tools;
+                const category = existing.frontmatter.category;
+                const frontmatter: SkillFrontmatter = { name, description: newDescription, triggers: newTriggers, tools, category };
+                const fileContent = serializeSkillFile(frontmatter, newContent);
 
                 await mkdir(path.dirname(filePath), { recursive: true });
                 await writeFile(filePath, fileContent, "utf-8");
@@ -294,8 +315,7 @@ export async function manageUserSkills(args?: AiJsonObject): Promise<AiJsonValue
                     try { await unlink(existing.path); } catch { /* skip if already gone */ }
                 }
 
-                const frontmatter: SkillFrontmatter = { name, description: newDescription, triggers: newTriggers, category };
-                const updatedSkill: LoadedSkill = { frontmatter, content: newContent, path: filePath, tools: existing.tools };
+                const updatedSkill: LoadedSkill = { frontmatter, content: newContent, path: filePath, tools };
 
                 if (isSystemSkill) {
                     skillRegistry.addSystemSkill(userId, updatedSkill);
@@ -339,7 +359,7 @@ export async function manageUserSkills(args?: AiJsonObject): Promise<AiJsonValue
 export const manageUserSkillsToolPrompt = [
     "Use `manage_user_skills` to create, edit, or delete personal and system skills.",
     "- `action: \"create\"` — create a new skill (requires name, description, content).",
-    "- `action: \"update\"` — modify an existing skill (requires name; description/content/triggers are optional).",
+    "- `action: \"update\"` — modify an existing skill (requires name; description/content/triggers are optional; pass triggers as an empty string to clear them).",
     "- `action: \"delete\"` — remove a skill permanently (requires name).",
     "- `action: \"list\"` — show all available skills including system skills (no other params).",
     "- `action: \"get\"` — read a skill's full content (requires name).",

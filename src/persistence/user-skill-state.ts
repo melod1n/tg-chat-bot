@@ -1,5 +1,5 @@
 import path from "node:path";
-import {mkdir, readFile, writeFile} from "node:fs/promises";
+import {access, mkdir, readFile, writeFile} from "node:fs/promises";
 import {Environment} from "../common/environment.js";
 
 function activeSkillsFilePath(userId: number): string {
@@ -11,40 +11,55 @@ function activeSkillsFilePath(userId: number): string {
     );
 }
 
-/**
- * Returns the set of active skill names for a user.
- * Returns empty set if the file does not exist.
- */
-export async function loadActiveSkills(userId: number): Promise<Set<string>> {
-    const filePath = activeSkillsFilePath(userId);
+export function disabledSkillsFilePath(userId: number): string {
+    return path.join(
+        Environment.DATA_PATH,
+        "memory",
+        String(userId),
+        "disabled-skills.json",
+    );
+}
 
+export async function activeSkillsFileExists(userId: number): Promise<boolean> {
+    try { await access(activeSkillsFilePath(userId)); return true; } catch { return false; }
+}
+
+export async function disabledSkillsFileExists(userId: number): Promise<boolean> {
+    try { await access(disabledSkillsFilePath(userId)); return true; } catch { return false; }
+}
+
+async function loadSkillSet(filePath: string): Promise<Set<string>> {
     try {
         const raw = await readFile(filePath, "utf-8");
         const parsed: unknown = JSON.parse(raw);
-
-        if (!Array.isArray(parsed)) {
-            return new Set<string>();
-        }
-
+        if (!Array.isArray(parsed)) return new Set<string>();
         const skills = new Set<string>();
         for (const item of parsed) {
-            if (typeof item === "string" && item.length > 0) {
-                skills.add(item);
-            }
+            if (typeof item === "string" && item.length > 0) skills.add(item.toLowerCase());
         }
-
         return skills;
     } catch (error) {
         if (
             error instanceof Error &&
             "code" in error &&
             (error as NodeJS.ErrnoException).code === "ENOENT"
-        ) {
-            return new Set<string>();
-        }
-
+        ) return new Set<string>();
         throw error;
     }
+}
+
+async function saveSkillSet(filePath: string, skills: Iterable<string>): Promise<void> {
+    await mkdir(path.dirname(filePath), {recursive: true});
+    const sorted = [...new Set([...skills].map(skill => skill.toLowerCase()))].sort();
+    await writeFile(filePath, JSON.stringify(sorted, null, 2), "utf-8");
+}
+
+/**
+ * Returns the set of active skill names for a user.
+ * Returns empty set if the file does not exist.
+ */
+export async function loadActiveSkills(userId: number): Promise<Set<string>> {
+    return loadSkillSet(activeSkillsFilePath(userId));
 }
 
 /**
@@ -53,17 +68,23 @@ export async function loadActiveSkills(userId: number): Promise<Set<string>> {
  */
 export async function saveActiveSkills(
     userId: number,
-    skills: Set<string>,
+    skills: Iterable<string>,
 ): Promise<void> {
-    const filePath = activeSkillsFilePath(userId);
-    const dir = path.dirname(filePath);
+    await saveSkillSet(activeSkillsFilePath(userId), skills);
+}
 
-    await mkdir(dir, {recursive: true});
+export async function loadDisabledSkills(userId: number): Promise<Set<string>> {
+    return loadSkillSet(disabledSkillsFilePath(userId));
+}
 
-    const sorted = [...skills].sort();
-    const json = JSON.stringify(sorted, null, 2);
+export async function saveDisabledSkills(userId: number, skills: Iterable<string>): Promise<void> {
+    await saveSkillSet(disabledSkillsFilePath(userId), skills);
+}
 
-    await writeFile(filePath, json, "utf-8");
+export async function removeDisabledSkill(userId: number, skillName: string): Promise<void> {
+    const skills = await loadDisabledSkills(userId);
+    skills.delete(skillName.toLowerCase());
+    await saveDisabledSkills(userId, skills);
 }
 
 /**
@@ -90,4 +111,30 @@ export async function removeActiveSkill(
     const skills = await loadActiveSkills(userId);
     skills.delete(skillName.toLowerCase());
     await saveActiveSkills(userId, skills);
+}
+
+export async function loadEffectiveSkillState(userId: number, availableNames: Iterable<string>): Promise<{
+    activeNames: Set<string>;
+    disabledNames: Set<string>;
+    migratedFromLegacy: boolean;
+}> {
+    const available = new Set([...availableNames].map(name => name.toLowerCase()));
+    let disabledNames = new Set<string>();
+    let migratedFromLegacy = false;
+
+    if (await disabledSkillsFileExists(userId)) {
+        const loaded = await loadDisabledSkills(userId);
+        disabledNames = new Set([...loaded].filter(name => available.has(name)));
+        if (disabledNames.size !== loaded.size) await saveDisabledSkills(userId, disabledNames);
+    } else if (await activeSkillsFileExists(userId)) {
+        const legacyActive = await loadActiveSkills(userId);
+        disabledNames = new Set([...available].filter(name => !legacyActive.has(name)));
+        await saveDisabledSkills(userId, disabledNames);
+        migratedFromLegacy = true;
+    } else {
+        await saveDisabledSkills(userId, disabledNames);
+    }
+
+    const activeNames = new Set([...available].filter(name => !disabledNames.has(name)));
+    return {activeNames, disabledNames, migratedFromLegacy};
 }

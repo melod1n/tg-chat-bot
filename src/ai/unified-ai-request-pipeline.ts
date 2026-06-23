@@ -24,8 +24,8 @@ import {aiLog} from "../logging/ai-logger.js";
 import {isTranscribableAudioDownload} from "./speech-to-text.js";
 import {skillContext} from "../skills/context.js";
 import {skillRegistry} from "../skills/registry.js";
-import {loadActiveSkills, saveActiveSkills} from "../persistence/user-skill-state.js";
-import {personaContext, loadActivePersona} from "../personas/context.js";
+import {hydrateUserSkills} from "../skills/hydrate-user-skills.js";
+import {personaContext, loadActivePersona, loadPersonaSettings} from "../personas/context.js";
 import {personaRegistry} from "../personas/registry.js";
 
 export type PreparedUnifiedAiRequest = {
@@ -152,34 +152,7 @@ export async function prepareUnifiedAiRequestPipeline(params: {
                 if (options.msg.from?.id) {
                     const userId = options.msg.from.id;
                     await skillRegistry.loadUserSkillsFromDisk(userId);
-                    
-                    // Restore persisted active skill state ONLY on cold start
-                    // (when user hasn't manually changed skills this session)
-                    if (!skillContext.isManuallyControlled(userId)) {
-                        const persisted = await loadActiveSkills(userId);
-                        if (persisted.size > 0) {
-                            // Validate: only activate skills that still exist on disk
-                            const names = [...persisted].filter(name =>
-                                skillRegistry.get(name) || skillRegistry.getUserSkill(userId, name),
-                            );
-                            if (names.length > 0) {
-                                skillContext.loadPersistedState(userId, names);
-                                
-                            }
-                            // Clean up deleted skills from persisted state
-                            if (names.length !== persisted.size) {
-                                saveActiveSkills(userId, new Set(names)).catch(() => {});
-                            }
-                        } else {
-                            // First run (no persisted state): auto-activate all per-user skills
-                            const userSkills = skillRegistry.getUserSkills(userId);
-                            if (userSkills.length > 0) {
-                                const names = userSkills.map(s => s.frontmatter.name);
-                                skillContext.loadPersistedState(userId, names);
-                                saveActiveSkills(userId, new Set(names)).catch(() => {});
-                            }
-                        }
-                    }
+                    await hydrateUserSkills(userId);
 
                     // Load per-user personas from disk
                     await personaRegistry.loadUserPersonasFromDisk(userId);
@@ -191,6 +164,8 @@ export async function prepareUnifiedAiRequestPipeline(params: {
                             personaContext.loadPersistedState(userId, activePersona);
                         }
                     }
+                    const personaSettings = await loadPersonaSettings(userId);
+                    personaContext.loadEnabledState(userId, personaSettings.enabled);
 
                     // Match skill triggers against user message for skill/tool gating
                     const userText = (collected.conversationText || options.text || "").toLowerCase();
@@ -200,6 +175,8 @@ export async function prepareUnifiedAiRequestPipeline(params: {
                     for (const active of activeSkills) {
                         const skill = skillRegistry.get(active.skillName) ?? skillRegistry.getUserSkill(userId, active.skillName);
                         if (!skill) continue;
+                        const gate = skillContext.getEnvironmentGate(active.skillName);
+                        if (gate && !gate()) continue;
                         const triggers = Array.isArray(skill.frontmatter.triggers)
                             ? skill.frontmatter.triggers.map(t => t.trim().toLowerCase()).filter(Boolean)
                             : [];
@@ -212,6 +189,16 @@ export async function prepareUnifiedAiRequestPipeline(params: {
                     }
                     matchedSkillNames = [...new Set(matchedNames)];
                     prepared.toolContext.activeSkillToolNames = [...new Set(matchedToolNames)];
+                    aiLog("info", "user_request.skill_tool_selection", {
+                        userId,
+                        chatId: options.msg.chat.id,
+                        messageId: options.msg.message_id,
+                        activeSkills: skillContext.getActive(userId).map(s => s.skillName),
+                        matchedSkills: matchedSkillNames,
+                        activeSkillTools: prepared.toolContext.activeSkillToolNames ?? [],
+                        personaEnabled: personaContext.isEnabled(userId),
+                        activePersona: personaContext.getActive(userId) ?? null,
+                    });
                 }
 
                 // Inject active persona into system message (REPLACES base system prompt)

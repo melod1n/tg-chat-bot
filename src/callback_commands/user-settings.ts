@@ -7,6 +7,7 @@ import {
     ensureValidUserAiSettings,
     normalizeAiContextSizeChoice,
     normalizeAiImageOutputMode,
+    normalizeAiMediaBehavior,
     normalizeAiResponseLanguage,
     normalizeAiVoiceMode,
     normalizeInterfaceLanguage,
@@ -370,14 +371,20 @@ export class UserSettingsCallback extends CallbackCommand {
         }
 
         if (parsed.screen === "voiceMedia" && parsed.voiceMediaBehavior) {
-            const result = await setUserAiVoiceLikeMediaBehavior(query.from.id, parsed.voiceMediaBehavior);
-            settings = result.settings;
+            const behavior = normalizeAiMediaBehavior(parsed.voiceMediaBehavior);
+            if (behavior) {
+                const result = await setUserAiVoiceLikeMediaBehavior(query.from.id, behavior);
+                settings = result.settings;
+            }
             screen = "voiceMedia";
         }
 
         if (parsed.screen === "videoMedia" && parsed.videoMediaBehavior) {
-            const result = await setUserAiVideoMediaBehavior(query.from.id, parsed.videoMediaBehavior);
-            settings = result.settings;
+            const behavior = normalizeAiMediaBehavior(parsed.videoMediaBehavior);
+            if (behavior) {
+                const result = await setUserAiVideoMediaBehavior(query.from.id, behavior);
+                settings = result.settings;
+            }
             screen = "videoMedia";
         }
 

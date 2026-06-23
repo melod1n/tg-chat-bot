@@ -13,7 +13,7 @@ import type {
 } from "openai/resources/responses/responses";
 import {createOpenAiClient} from "./ai-runtime-target.js";
 import {aiLog, aiLogDuration, aiLogMessageIdentity, aiLogProviderTarget, aiLogToolCall} from "../logging/ai-logger.js";
-import {allToolSchemaNames, collectOpenAiResponseCodeInterpreterCalls, collectOpenAiResponseImages, collectOpenAiResponseText, MAX_TOOL_ROUNDS, OPENAI_IMAGE_PARTIALS, openAiCompatibleRuntimeConfig, openAiResponseItemCallId, safeJsonParseObject, showOpenAiGeneratedImage} from "./unified-ai-runner.shared.js";
+import {allToolSchemaNames, collectOpenAiResponseCodeInterpreterCalls, collectOpenAiResponseImages, collectOpenAiResponseText, handleCodeInterpreterOutputFiles, isDuplicateToolSuppressedResult, MAX_TOOL_ROUNDS, OPENAI_IMAGE_PARTIALS, openAiCompatibleRuntimeConfig, openAiResponseItemCallId, safeJsonParseObject, showOpenAiGeneratedImage} from "./unified-ai-runner.shared.js";
 import type {AsyncIterableStream, OpenAiResponseLike, OpenAiResponseOutputItem, RuntimeConfigSnapshot, ToolCallData, ToolExecutionMemory} from "./unified-ai-runner.shared.js";
 import {executeToolBatchWithAdapter} from "./tool-batch-runner.js";
 import {decideToolLoopContinuation} from "./tool-loop-control.js";
@@ -162,6 +162,8 @@ export async function runOpenAiCompatible(
                         });
                     }
 
+                    await handleCodeInterpreterOutputFiles(response as OpenAiResponseLike, streamMessage, sourceMessage, provider);
+
                     const calls = adapter.extractToolCalls(response);
                     aiLog(calls.length ? "info" : "success", calls.length ? "openai_compatible.tool_calls" : "openai_compatible.run.done", {
                         round,
@@ -193,6 +195,16 @@ export async function runOpenAiCompatible(
                         adapter,
                         appendTargets: [toolOutputs],
                     });
+
+                    const allSuppressed = toolResults.length > 0 && toolResults.every(result => isDuplicateToolSuppressedResult(result));
+                    if (allSuppressed) {
+                        aiLog("warn", "tool.loop.stopped_all_duplicate_suppressed", {
+                            round,
+                            duration: aiLogDuration(roundStartedAt),
+                            calls: toolCalls.map(call => ({id: call.id, name: call.name})),
+                        });
+                        return {shouldContinue: false};
+                    }
 
                     const uploadFilesResult = await tryToUploadFiles(msg, toolResults);
                     if (uploadFilesResult.found) {
@@ -375,6 +387,8 @@ export async function runOpenAiCompatible(
                     });
                 }
 
+                await handleCodeInterpreterOutputFiles(completedResponse, streamMessage, sourceMessage, provider);
+
                 const calls = adapter.extractToolCalls(completedResponse);
                 aiLog(calls.length ? "info" : "success", calls.length ? "openai_compatible.tool_calls" : "openai_compatible.run.done", {
                     round,
@@ -406,6 +420,16 @@ export async function runOpenAiCompatible(
                     adapter,
                     appendTargets: [toolOutputs],
                 });
+
+                const allSuppressed = toolResults.length > 0 && toolResults.every(result => isDuplicateToolSuppressedResult(result));
+                if (allSuppressed) {
+                    aiLog("warn", "tool.loop.stopped_all_duplicate_suppressed", {
+                        round,
+                        duration: aiLogDuration(roundStartedAt),
+                        calls: toolCalls.map(call => ({id: call.id, name: call.name})),
+                    });
+                    return {shouldContinue: false};
+                }
 
                 const uploadFilesResult = await tryToUploadFiles(msg, toolResults);
                 if (uploadFilesResult.found) {

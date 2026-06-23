@@ -9,13 +9,13 @@ export const MANAGE_PERSONAS_TOOL = {
     type: "function" as const,
     function: {
         name: "manage_personas",
-        description: "Manage AI personas. Actions: list (list all), activate (activate by name), deactivate (deactivate current), get (current persona), create (name, description, content), update (name, content), delete (name)",
+        description: "Manage AI personas. Actions: list (list all), activate (activate by name), deactivate (deactivate current), enable/disable/toggle_enabled (global persona toggle), get (current persona), create (name, description, content), update (name, content), delete (name)",
         parameters: {
             type: "object",
             properties: {
                 action: {
                     type: "string",
-                    enum: ["list", "activate", "deactivate", "get", "create", "update", "delete"],
+                    enum: ["list", "activate", "deactivate", "enable", "disable", "toggle_enabled", "get", "create", "update", "delete"],
                 },
                 name: {type: "string", description: "Persona name"},
                 description: {type: "string", description: "Persona description (for create)"},
@@ -64,8 +64,12 @@ export async function managePersonas(args?: AiJsonObject): Promise<AiJsonValue> 
             const system = personaRegistry.list();
             const user = userId ? personaRegistry.getUserPersonas(userId) : [];
             const active = userId ? personaContext.getActive(userId) : undefined;
+            const enabled = userId ? personaContext.isEnabled(userId) : true;
             return {
                 active: active ?? null,
+                effectiveActive: enabled ? active ?? null : null,
+                enabled,
+                environmentEnabled: Environment.ENABLE_PERSONAS,
                 system: system.map(p => ({name: p.frontmatter.name, description: p.frontmatter.description})),
                 user: user.map(p => ({name: p.frontmatter.name, description: p.frontmatter.description})),
             };
@@ -77,22 +81,54 @@ export async function managePersonas(args?: AiJsonObject): Promise<AiJsonValue> 
             if (!persona) return {error: `Persona not found: ${name}`};
             personaContext.activate(userId, name);
             saveActivePersona(userId, name).catch(() => {});
-            return {activated: name};
+            const enabled = personaContext.isEnabled(userId);
+            return {
+                activated: name,
+                enabled,
+                environmentEnabled: Environment.ENABLE_PERSONAS,
+                effectiveActive: enabled ? name : null,
+            };
         }
         case "deactivate": {
             if (!userId) return {error: "userId required"};
             personaContext.deactivate(userId);
             saveActivePersona(userId, null).catch(() => {});
-            return {deactivated: true};
+            return {deactivated: true, environmentEnabled: Environment.ENABLE_PERSONAS};
+        }
+        case "enable": {
+            if (!userId) return {error: "userId required"};
+            if (!Environment.ENABLE_PERSONAS) {
+                return {enabled: false, environmentEnabled: false, error: "Personas are disabled by environment"};
+            }
+            personaContext.setEnabled(userId, true);
+            return {enabled: true, environmentEnabled: true, active: personaContext.getActive(userId) ?? null};
+        }
+        case "disable": {
+            if (!userId) return {error: "userId required"};
+            personaContext.setEnabled(userId, false);
+            return {enabled: false, environmentEnabled: Environment.ENABLE_PERSONAS, active: personaContext.getActive(userId) ?? null};
+        }
+        case "toggle_enabled": {
+            if (!userId) return {error: "userId required"};
+            if (!Environment.ENABLE_PERSONAS) {
+                return {enabled: false, environmentEnabled: false, error: "Personas are disabled by environment"};
+            }
+            const enabled = !personaContext.isUserEnabled(userId);
+            personaContext.setEnabled(userId, enabled);
+            return {enabled, environmentEnabled: true, active: personaContext.getActive(userId) ?? null};
         }
         case "get": {
             if (!userId) return {error: "userId required"};
             const activeName = personaContext.getActive(userId);
-            if (!activeName) return {active: null};
+            const enabled = personaContext.isEnabled(userId);
+            if (!activeName) return {active: null, enabled, environmentEnabled: Environment.ENABLE_PERSONAS};
             const persona = personaRegistry.get(activeName) ?? personaRegistry.getUserPersona(userId, activeName);
-            if (!persona) return {active: null};
+            if (!persona) return {active: null, enabled, environmentEnabled: Environment.ENABLE_PERSONAS};
             return {
                 active: activeName,
+                effectiveActive: enabled ? activeName : null,
+                enabled,
+                environmentEnabled: Environment.ENABLE_PERSONAS,
                 description: persona.frontmatter.description,
                 content: persona.content,
             };

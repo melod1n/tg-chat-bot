@@ -132,6 +132,20 @@ function namesSummary(kind: string, names: string[]): string {
     return [`[${kind}]:`, ...filtered.map(name => `- ${name}`)].join("\n");
 }
 
+function currentTimePromptLines(config: RuntimeConfigSnapshot): string[] {
+    const lines: string[] = [];
+
+    if (config.injectCurrentTimeIso) {
+        lines.push(`Current time (ISO 8601): ${new Date().toISOString()}`);
+    }
+
+    if (config.injectCurrentTimezone) {
+        lines.push(`Current timezone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}`);
+    }
+
+    return lines;
+}
+
 function supportedAttachmentKinds(provider: AiProvider, bot: boolean): Set<AttachmentKind> {
     if (bot) return new Set<AttachmentKind>();
 
@@ -309,6 +323,7 @@ function buildSystemInstruction(
     return [
         config.useSystemPrompt ? getResponseLanguageInstruction(responseLanguage) : null,
         config.systemPrompt && config.useSystemPrompt ? config.systemPrompt : null,
+        ...currentTimePromptLines(config),
         additions?.trim() ? additions.trim() : null,
         memoryInstruction?.trim() ? memoryInstruction.trim() : null,
         includePythonToolPrompt ? pythonInterpreterToolPrompt : null,

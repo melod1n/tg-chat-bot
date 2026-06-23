@@ -172,6 +172,7 @@ const RuntimeEnvSchema = z.object({
     CHAT_IDS_WHITELIST: optionalStringSchema,
     ONLY_FOR_CREATOR_MODE: booleanWithDefaultSchema(false),
     ENABLE_UNSAFE_EVAL: booleanWithDefaultSchema(false),
+    ENABLE_PERSONAS: booleanWithDefaultSchema(true),
     MAX_PHOTO_SIZE: positiveIntWithDefaultSchema(1280),
     PROCESS_LINKS: booleanWithDefaultSchema(false),
     LOCALES_DIR: stringWithDefaultSchema("locales"),
@@ -214,6 +215,8 @@ const RuntimeEnvSchema = z.object({
     RANKER_TOOL_PROMPT: optionalStringSchema,
     USE_NAMES_IN_PROMPT: booleanWithDefaultSchema(false),
     USE_SYSTEM_PROMPT: booleanWithDefaultSchema(true),
+    INJECT_CURRENT_TIME_ISO: booleanWithDefaultSchema(true),
+    INJECT_CURRENT_TIMEZONE: booleanWithDefaultSchema(true),
 
     SEND_TIME_TOOK: optionalBooleanSchema,
 
@@ -304,6 +307,7 @@ export class Environment {
     static ONLY_FOR_CREATOR_MODE: boolean = false;
 
     static ENABLE_UNSAFE_EVAL: boolean = false;
+    static ENABLE_PERSONAS: boolean = true;
 
     static ANSWERS: Answers;
 
@@ -332,6 +336,8 @@ export class Environment {
     static RANKER_TOOL_PROMPT?: string;
     static USE_NAMES_IN_PROMPT: boolean = false;
     static USE_SYSTEM_PROMPT: boolean = true;
+    static INJECT_CURRENT_TIME_ISO: boolean = false;
+    static INJECT_CURRENT_TIMEZONE: boolean = false;
     static SEND_TIME_TOOK: boolean = false;
 
     static ENABLE_PYTHON_INTERPRETER: boolean = false;
@@ -2048,6 +2054,7 @@ export class Environment {
         Environment.CREATOR_ID = env.CREATOR_ID;
         Environment.ONLY_FOR_CREATOR_MODE = env.ONLY_FOR_CREATOR_MODE;
         Environment.ENABLE_UNSAFE_EVAL = env.ENABLE_UNSAFE_EVAL;
+        Environment.ENABLE_PERSONAS = env.ENABLE_PERSONAS;
         Environment.MAX_PHOTO_SIZE = env.MAX_PHOTO_SIZE;
         Environment.PROCESS_LINKS = env.PROCESS_LINKS;
         Environment.LOCALES_DIR = env.LOCALES_DIR;
@@ -2077,6 +2084,8 @@ export class Environment {
         Environment.RANKER_TOOL_PROMPT = env.RANKER_TOOL_PROMPT;
         Environment.USE_NAMES_IN_PROMPT = env.USE_NAMES_IN_PROMPT;
         Environment.USE_SYSTEM_PROMPT = env.USE_SYSTEM_PROMPT;
+        Environment.INJECT_CURRENT_TIME_ISO = env.INJECT_CURRENT_TIME_ISO;
+        Environment.INJECT_CURRENT_TIMEZONE = env.INJECT_CURRENT_TIMEZONE;
         Environment.SEND_TIME_TOOK = env.SEND_TIME_TOOK ?? false;
 
         Environment.ENABLE_PYTHON_INTERPRETER = env.ENABLE_PYTHON_INTERPRETER ?? false;
@@ -2220,6 +2229,14 @@ export class Environment {
 
     static setUseSystemPrompt(use: boolean): void {
         this.USE_SYSTEM_PROMPT = use;
+    }
+
+    static setInjectCurrentTimeIso(use: boolean): void {
+        this.INJECT_CURRENT_TIME_ISO = use;
+    }
+
+    static setInjectCurrentTimezone(use: boolean): void {
+        this.INJECT_CURRENT_TIMEZONE = use;
     }
 
     static setSendTimeTook(send: boolean): void {

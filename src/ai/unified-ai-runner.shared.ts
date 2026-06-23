@@ -189,6 +189,13 @@ export type OpenAiResponseLike = {
     output_text?: string;
 };
 
+export type OpenAiContainerFileCitation = {
+    type: "container_file_citation";
+    file_id: string;
+    container_id: string;
+    filename: string;
+};
+
 export type OpenAiCompatibleContentPart =
     | { type: "text"; text: string }
     | { type: "image_url"; image_url: { url: string } };
@@ -255,6 +262,8 @@ export type Think = boolean | "high" | "medium" | "low";
 export type RuntimeConfigSnapshot = {
     useNamesInPrompt: boolean;
     useSystemPrompt: boolean;
+    injectCurrentTimeIso: boolean;
+    injectCurrentTimezone: boolean;
     systemPrompt?: string;
     rankerToolPrompt?: string;
     toolRankerFallbackPolicy: ToolRankerFallbackPolicy;
@@ -299,6 +308,8 @@ export function snapshotRuntimeConfig(): RuntimeConfigSnapshot {
     return {
         useNamesInPrompt: Environment.USE_NAMES_IN_PROMPT,
         useSystemPrompt: Environment.USE_SYSTEM_PROMPT,
+        injectCurrentTimeIso: Environment.INJECT_CURRENT_TIME_ISO,
+        injectCurrentTimezone: Environment.INJECT_CURRENT_TIMEZONE,
 
         systemPrompt: Environment.SYSTEM_PROMPT,
         rankerToolPrompt: Environment.RANKER_TOOL_PROMPT,
@@ -1547,6 +1558,17 @@ export function duplicateToolCallSuppressedResult(toolCall: ToolCallData, previo
     });
 }
 
+export function isDuplicateToolSuppressedResult(resultText: string): boolean {
+    try {
+        const parsed = JSON.parse(resultText) as Record<string, unknown>;
+        return parsed?.skipped === true
+            && typeof parsed?.reason === "string"
+            && parsed.reason.includes("already executed in this agentic loop");
+    } catch {
+        return false;
+    }
+}
+
 export function dedupeToolCalls(calls: ToolCallData[]): ToolCallData[] {
     const bySignature = new Map<string, ToolCallData>();
 
@@ -1667,6 +1689,28 @@ export function collectOpenAiResponseImages(response: OpenAiResponseLike): strin
         .map(item => item.result!);
 }
 
+export function collectOpenAiResponseFileAnnotations(response: OpenAiResponseLike): OpenAiContainerFileCitation[] {
+    const annotations: OpenAiContainerFileCitation[] = [];
+    for (const item of response.output ?? []) {
+        if (item.type !== "message") continue;
+        const contentItems = (item as Record<string, unknown>).content as Array<Record<string, unknown>> | undefined;
+        for (const ci of contentItems ?? []) {
+            const anns = ci.annotations as Array<Record<string, unknown>> | undefined;
+            for (const ann of anns ?? []) {
+                if (ann.type === "container_file_citation" && typeof ann.file_id === "string" && typeof ann.container_id === "string") {
+                    annotations.push({
+                        type: "container_file_citation",
+                        file_id: ann.file_id,
+                        container_id: ann.container_id,
+                        filename: typeof ann.filename === "string" ? ann.filename : "file",
+                    });
+                }
+            }
+        }
+    }
+    return annotations;
+}
+
 export function writeOpenAiGeneratedImage(sourceMessage: Message, b64: string, label: string): {
     buffer: Buffer;
     cachePath: string;
@@ -1734,4 +1778,124 @@ export async function showOpenAiGeneratedImage(
 
 export function openAiResponseItemCallId(item: OpenAiResponseOutputItem & { id?: string }): string {
     return item.call_id ?? item.id ?? `openai_response_${Date.now()}`;
+}
+
+const CODE_INTERPRETER_CACHE_DIR = "code_interpreter";
+
+function codeInterpreterMimeType(filename: string): string {
+    const ext = path.extname(filename).toLowerCase();
+    switch (ext) {
+        case ".png": return "image/png";
+        case ".jpg": case ".jpeg": return "image/jpeg";
+        case ".webp": return "image/webp";
+        case ".gif": return "image/gif";
+        case ".svg": return "image/svg+xml";
+        case ".pdf": return "application/pdf";
+        case ".txt": return "text/plain";
+        case ".csv": return "text/csv";
+        case ".json": return "application/json";
+        case ".zip": return "application/zip";
+        case ".xlsx": return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        case ".mp3": return "audio/mpeg";
+        case ".wav": return "audio/wav";
+        case ".mp4": return "video/mp4";
+        default: return "application/octet-stream";
+    }
+}
+
+async function downloadCodeInterpreterFile(
+    fileId: string,
+    containerId: string,
+    filename: string,
+    baseUrl: string,
+    apiKey: string,
+): Promise<{ buffer: Buffer; cachePath: string; fileName: string; sizeBytes: number; sha256: string } | null> {
+    const url = `${baseUrl.replace(/\/$/, "")}/containers/${containerId}/files/${fileId}/content`;
+    try {
+        const response = await fetch(url, {
+            headers: { "Authorization": `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(30000),
+        });
+        if (!response.ok) return null;
+        const arrayBuffer = await response.arrayBuffer();
+        const buffer = Buffer.from(arrayBuffer);
+        const sha256 = createHash("sha256").update(buffer).digest("hex");
+        const dir = path.join(Environment.DATA_PATH, "cache", CODE_INTERPRETER_CACHE_DIR);
+        const safeName = filename.replace(/[\\/:*?"<>|\u0000-\u001F]/g, "_").trim().slice(0, 180) || "file";
+        const storedName = `${sha256.slice(0, 16)}_${safeName}`;
+        const cachePath = path.join(dir, storedName);
+        const tmpPath = path.join(dir, `${storedName}.${process.pid}.${Date.now()}.tmp`);
+        fs.mkdirSync(dir, { recursive: true });
+        try {
+            fs.writeFileSync(tmpPath, buffer);
+            fs.renameSync(tmpPath, cachePath);
+        } catch (writeError) {
+            if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+            throw writeError;
+        }
+        return { buffer, cachePath, fileName: safeName, sizeBytes: buffer.length, sha256 };
+    } catch {
+        return null;
+    }
+}
+
+export async function handleCodeInterpreterOutputFiles(
+    response: OpenAiResponseLike,
+    streamMessage: TelegramStreamMessage,
+    sourceMessage: Message,
+    provider: AiProvider,
+): Promise<void> {
+    if (provider !== AiProvider.OPENAI && provider !== AiProvider.OPENAI_COMPATIBLE) return;
+
+    const annotations = collectOpenAiResponseFileAnnotations(response);
+    if (!annotations.length) return;
+
+    const baseUrl = Environment.OPENAI_BASE_URL ?? "https://api.openai.com/v1";
+    const apiKey = Environment.OPENAI_API_KEY;
+    if (!apiKey) return;
+
+    for (const annotation of annotations) {
+        const downloaded = await downloadCodeInterpreterFile(
+            annotation.file_id,
+            annotation.container_id,
+            annotation.filename,
+            baseUrl,
+            apiKey,
+        );
+        if (!downloaded) continue;
+
+        const mimeType = codeInterpreterMimeType(downloaded.fileName);
+        const isImage = mimeType.startsWith("image/");
+
+        if (isImage && downloaded.sizeBytes <= 10 * 1024 * 1024) {
+            const attachment: StoredAttachment = {
+                kind: "image",
+                fileId: `openai_ci_${downloaded.sha256.slice(0, 16)}`,
+                fileUniqueId: `openai_ci_${downloaded.sha256.slice(0, 16)}`,
+                fileName: downloaded.fileName,
+                mimeType,
+                cachePath: downloaded.cachePath,
+                sizeBytes: downloaded.sizeBytes,
+                sha256: downloaded.sha256,
+                scope: "bot_output",
+                artifactKind: "generated_file",
+                metadata: {
+                    source: "openai_code_interpreter",
+                    provider: "openai",
+                    containerId: annotation.container_id,
+                    fileId: annotation.file_id,
+                },
+            };
+            await streamMessage.showImage(downloaded.buffer, attachment);
+        } else {
+            const artifact: TelegramArtifactFile = {
+                kind: isImage ? "image" : "file",
+                path: downloaded.cachePath,
+                fileName: downloaded.fileName,
+                mimeType,
+                sizeBytes: downloaded.sizeBytes,
+            };
+            await streamMessage.sendArtifact(artifact);
+        }
+    }
 }

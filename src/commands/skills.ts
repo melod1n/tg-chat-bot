@@ -7,6 +7,19 @@ import {Environment} from "../common/environment.js";
 import {skillRegistry} from "../skills/registry.js";
 import {hydrateUserSkills} from "../skills/hydrate-user-skills.js";
 import {buildSkillsKeyboard} from "../callback_commands/skill-toggle.js";
+import type {SkillFrontmatter} from "../skills/types.js";
+
+function getSkillTriggers(frontmatter: SkillFrontmatter): string[] {
+    return Array.isArray(frontmatter.triggers)
+        ? frontmatter.triggers.map(t => t.trim()).filter(Boolean)
+        : [];
+}
+
+function formatSkillTriggers(frontmatter: SkillFrontmatter): string {
+    const triggers = getSkillTriggers(frontmatter);
+    if (triggers.length === 0) return "";
+    return `\n   _Triggers:_ ${triggers.map(t => `\`${t.replace(/`/g, "'")}\``).join(", ")}`;
+}
 
 export class Skills extends Command {
     override argsMode = "optional" as const;
@@ -26,7 +39,8 @@ export class Skills extends Command {
             const userSkills = msg.from?.id ? skillRegistry.getUserSkills(msg.from.id) : [];
             const userMatches = userSkills.filter(s =>
                 s.frontmatter.name.toLowerCase().includes(query.toLowerCase()) ||
-                s.frontmatter.description.toLowerCase().includes(query.toLowerCase())
+                s.frontmatter.description.toLowerCase().includes(query.toLowerCase()) ||
+                getSkillTriggers(s.frontmatter).some(t => t.toLowerCase().includes(query.toLowerCase()))
             );
 
             if (results.length === 0 && userMatches.length === 0) {
@@ -63,14 +77,14 @@ export class Skills extends Command {
             const lines: string[] = [];
             if (results.length > 0) {
                 for (const s of results) {
-                    lines.push(`/skill \`${s.frontmatter.name}\` — ${s.frontmatter.description}`);
+                    lines.push(`/skill \`${s.frontmatter.name}\` — ${s.frontmatter.description}${formatSkillTriggers(s.frontmatter)}`);
                 }
             }
             if (userMatches.length > 0) {
                 if (lines.length > 0) lines.push("");
                 lines.push("*Your personal skills:*");
                 for (const s of userMatches) {
-                    lines.push(`/skill \`${s.frontmatter.name}\` — ${s.frontmatter.description} 🔒`);
+                    lines.push(`/skill \`${s.frontmatter.name}\` — ${s.frontmatter.description} 🔒${formatSkillTriggers(s.frontmatter)}`);
                 }
             }
             lines.push("", Environment.getSkillsFooterText);
@@ -149,7 +163,7 @@ export class Skills extends Command {
             lines.push(`${categoryPrefix} ${category}`);
             const catSkills = skillRegistry.getByCategory(category);
             for (const s of catSkills) {
-                lines.push(`/skill \`${s.frontmatter.name}\` — ${s.frontmatter.description}`);
+                lines.push(`/skill \`${s.frontmatter.name}\` — ${s.frontmatter.description}${formatSkillTriggers(s.frontmatter)}`);
                 printedSkills.add(s.frontmatter.name);
             }
             lines.push("");
@@ -161,7 +175,7 @@ export class Skills extends Command {
                 lines.push(`${categoryPrefix} Uncategorized`);
             }
             for (const s of uncategorized) {
-                lines.push(`/skill \`${s.frontmatter.name}\` — ${s.frontmatter.description}`);
+                lines.push(`/skill \`${s.frontmatter.name}\` — ${s.frontmatter.description}${formatSkillTriggers(s.frontmatter)}`);
             }
             lines.push("");
         }
@@ -173,7 +187,7 @@ export class Skills extends Command {
             const userSkills = skillRegistry.getUserSkills(msg.from.id);
             lines.push("", "*Your personal skills:*");
             for (const s of userSkills) {
-                lines.push(`/skill \`${s.frontmatter.name}\` — ${s.frontmatter.description} 🔒`);
+                lines.push(`/skill \`${s.frontmatter.name}\` — ${s.frontmatter.description} 🔒${formatSkillTriggers(s.frontmatter)}`);
             }
         }
 

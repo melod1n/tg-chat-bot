@@ -18,6 +18,14 @@ export class Persona extends Command {
 
         await hydrateUserPersonas(msg.from.id);
 
+        if (!Environment.ENABLE_PERSONAS) {
+            await sendMessage({
+                message: msg,
+                text: "🚫 Personas are disabled by environment.",
+            }).catch(logError);
+            return;
+        }
+
         const personaName = match?.[3]?.trim();
         if (!personaName) {
             await sendMessage({

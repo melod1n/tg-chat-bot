@@ -10,7 +10,7 @@ import type {AiJsonObject} from "../tool-types.js";
 
 const logger = toolsLogger.child("python-interpreter");
 
-export const PYTHON_INTERPRETER_TOOL_NAME = "python_interpreter";
+export const PYTHON_INTERPRETER_TOOL_NAME = "local_python_interpreter";
 
 export type PythonInterpreterArgs = {
     /**
@@ -39,6 +39,7 @@ export type PythonInterpreterOptions = {
     maxArtifactBytes?: number;
     maxArtifactCount?: number;
     inputFiles?: PythonInterpreterInputFile[];
+    userId?: number;
 };
 
 type ProcessRunResult = {
@@ -125,11 +126,23 @@ const PYTHON_ATTACHMENTS_FILE_NAME = "attachments.json";
 const PYTHON_USER_CODE_FILE_NAME = "user_code.py";
 const PYTHON_RUNNER_FILE_NAME = "main.py";
 
+const PYTHON_SESSIONS_DIR_NAME = "python-sessions";
+const PYTHON_RUNS_DIR_NAME = "runs";
+const PYTHON_BASE_PACKAGES = [
+    "numpy",
+    "pandas",
+    "matplotlib",
+    "pillow",
+    "scipy",
+    "sympy",
+    "openpyxl",
+];
+
 const PYTHON_CODE_TEMPLATE = [
     "from pathlib import Path",
     "import json",
     "",
-    "# These globals are predefined by the python_interpreter runtime:",
+    "# These globals are predefined by the local_python_interpreter runtime:",
     "# INPUT_DIR = Path('inputs')",
     "# OUTPUT_DIR = Path('outputs')",
     "# ATTACHMENTS_FILE = Path('attachments.json')",
@@ -147,7 +160,7 @@ const PYTHON_CODE_TEMPLATE = [
 
 export const pythonInterpreterToolPrompt = [
     "Python interpreter rules:",
-    "- You have access to the `python_interpreter` tool for Python 3 code.",
+    "- You have access to the `local_python_interpreter` tool for Python 3 code.",
     "- Each Python run starts in a temporary workspace.",
     "- Incoming user files are always in `inputs/`.",
     "- Outgoing user-visible files must always be saved into `outputs/`.",
@@ -293,28 +306,107 @@ except Exception as e:
     };
 }
 
+const venvCreationLocks = new Map<string, Promise<string>>();
+
+function getSessionDir(userId: number): string {
+    return path.join(Environment.DATA_PATH, PYTHON_SESSIONS_DIR_NAME, String(userId));
+}
+
+async function ensureVenv(sessionDir: string, pythonBinary: string): Promise<string> {
+    const existingLock = venvCreationLocks.get(sessionDir);
+    if (existingLock) return existingLock;
+
+    const promise = ensureVenvInternal(sessionDir, pythonBinary);
+    venvCreationLocks.set(sessionDir, promise);
+    try {
+        return await promise;
+    } finally {
+        venvCreationLocks.delete(sessionDir);
+    }
+}
+
+async function ensureVenvInternal(sessionDir: string, pythonBinary: string): Promise<string> {
+    const venvDir = path.join(sessionDir, ".venv");
+    const venvPython = process.platform === "win32"
+        ? path.join(venvDir, "Scripts", "python.exe")
+        : path.join(venvDir, "bin", "python3");
+
+    try {
+        await lstat(venvPython);
+        return venvPython;
+    } catch {
+        // Create venv
+        await mkdir(sessionDir, { recursive: true });
+        const result = await runProcess({
+            command: pythonBinary,
+            args: ["-m", "venv", "--system-site-packages", venvDir],
+            timeoutMs: 60000,
+            maxOutputChars: DEFAULT_MAX_OUTPUT_CHARS,
+            env: buildSafeEnv(sessionDir),
+        });
+        if (result.exitCode !== 0) {
+            throw new Error(`Failed to create venv: ${result.stderr}`);
+        }
+        // Install base packages
+        const pipResult = await runProcess({
+            command: venvPython,
+            args: ["-m", "pip", "install", "--quiet", ...PYTHON_BASE_PACKAGES],
+            timeoutMs: 120000,
+            maxOutputChars: DEFAULT_MAX_OUTPUT_CHARS,
+            env: buildSafeEnv(sessionDir),
+        });
+        if (pipResult.exitCode !== 0) {
+            logger.warn("venv.base_packages.failed", { stderr: pipResult.stderr });
+            // Delete broken venv so it gets recreated next time
+            await rm(venvDir, { recursive: true, force: true }).catch(() => {});
+        }
+        return venvPython;
+    }
+}
+
 async function executePythonCode(
     args: PythonInterpreterArgs,
     options: PythonInterpreterOptions = {},
 ): Promise<PythonToolResult> {
     const startedAt = Date.now();
-    logger.info("execute.start", {args, options});
+    logger.info("execute.start", { codeLength: args.code.length, hasStdin: !!args.stdin });
 
     const pythonBinary =
-        options.pythonBinary ?? process.env.PYTHON_INTERPRETER_BINARY ?? "python";
+        options.pythonBinary ?? process.env.PYTHON_INTERPRETER_BINARY ?? DEFAULT_PYTHON_BINARY;
 
     const timeoutMs = args.timeoutMs ?? options.executionTimeoutMs ?? DEFAULT_EXECUTION_TIMEOUT_MS;
     const maxOutputChars = options.maxOutputChars ?? DEFAULT_MAX_OUTPUT_CHARS;
+    const userId = options.userId ?? 0;
 
-    const tempDir = path.join(Environment.DATA_PATH, "cache", "python", "python-temp-" + randomUUID());
-    const inputDir = path.join(tempDir, PYTHON_INPUTS_DIR_NAME);
-    const outputDir = path.join(tempDir, PYTHON_OUTPUTS_DIR_NAME);
-    const attachmentsPath = path.join(tempDir, PYTHON_ATTACHMENTS_FILE_NAME);
-    await mkdir(tempDir, {recursive: true});
-    await mkdir(inputDir, {recursive: true});
-    await mkdir(outputDir, {recursive: true});
-    const userScriptPath = path.join(tempDir, PYTHON_USER_CODE_FILE_NAME);
-    const runnerPath = path.join(tempDir, PYTHON_RUNNER_FILE_NAME);
+    const sessionDir = getSessionDir(userId);
+    const runId = randomUUID();
+    const workspaceDir = path.join(sessionDir, PYTHON_RUNS_DIR_NAME, runId);
+    const inputDir = path.join(workspaceDir, PYTHON_INPUTS_DIR_NAME);
+    const outputDir = path.join(workspaceDir, PYTHON_OUTPUTS_DIR_NAME);
+    const attachmentsPath = path.join(workspaceDir, PYTHON_ATTACHMENTS_FILE_NAME);
+
+    // Ensure .venv exists (one-time creation)
+    let venvPython: string;
+    try {
+        venvPython = await ensureVenv(sessionDir, pythonBinary);
+    } catch (error) {
+        return {
+            ok: false,
+            phase: "internal",
+            error: `Failed to set up Python virtual environment: ${errorToString(error instanceof Error ? error : String(error))}`,
+        };
+    }
+
+    // Create workspace
+    await mkdir(workspaceDir, { recursive: true });
+    await mkdir(inputDir, { recursive: true });
+    await mkdir(outputDir, { recursive: true });
+    const userScriptPath = path.join(workspaceDir, PYTHON_USER_CODE_FILE_NAME);
+    const runnerPath = path.join(workspaceDir, PYTHON_RUNNER_FILE_NAME);
+
+    // Persistent artifact storage (survives cleanup)
+    const persistentArtifactsDir = path.join(Environment.DATA_PATH, "cache", "internal-artifacts", "python", runId);
+    await mkdir(persistentArtifactsDir, { recursive: true });
 
     try {
         const inputFiles = await prepareInputFiles(options.inputFiles ?? [], inputDir);
@@ -333,20 +425,18 @@ async function executePythonCode(
             mode: 0o600,
         });
 
-        logger.debug("script.written", {tempDir, userScriptPath, runnerPath, duration: logger.duration(startedAt)});
+        logger.debug("script.written", { workspaceDir, userScriptPath, runnerPath, duration: logger.duration(startedAt) });
 
         const result = await runProcess({
-            command: pythonBinary,
-            args: ["-I", "-B", runnerPath],
+            command: venvPython,
+            args: ["-I", "-B", "-S", runnerPath],
             input: args.stdin ?? "",
-            cwd: tempDir,
+            cwd: workspaceDir,
             timeoutMs,
             maxOutputChars,
             env: {
-                ...buildSafeEnv(tempDir),
-                PYTHON_INPUT_DIR: inputDir,
-                PYTHON_OUTPUT_DIR: outputDir,
-                PYTHON_ATTACHMENTS_FILE: attachmentsPath,
+                ...buildSafeEnv(sessionDir),
+                VIRTUAL_ENV: path.join(sessionDir, ".venv"),
             },
         });
 
@@ -358,7 +448,7 @@ async function executePythonCode(
         });
 
         if (result.timedOut) {
-            logger.warn("process.timeout", {duration: logger.duration(startedAt)});
+            logger.warn("process.timeout", { duration: logger.duration(startedAt) });
             return {
                 ok: false,
                 phase: "execution",
@@ -395,7 +485,7 @@ async function executePythonCode(
         }
 
         if (result.exitCode !== 0) {
-            logger.warn("process.non_zero_exit", {duration: logger.duration(startedAt), result});
+            logger.warn("process.non_zero_exit", { duration: logger.duration(startedAt), exitCode: result.exitCode });
 
             return {
                 ok: false,
@@ -411,12 +501,40 @@ async function executePythonCode(
             };
         }
 
-        logger.debug("process.ok", {duration: logger.duration(startedAt)});
+        logger.debug("process.ok", { duration: logger.duration(startedAt) });
 
         const {
-            artifacts,
+            artifacts: rawArtifacts,
             skippedArtifacts
         } = await collectOutputArtifacts(outputDir, options);
+
+        // Package outputs: 1 file → direct, 2+ → zip
+        let artifacts: PythonInterpreterArtifact[];
+        if (rawArtifacts.length === 1) {
+            artifacts = rawArtifacts;
+        } else if (rawArtifacts.length > 1) {
+            const zipName = `outputs_${runId.slice(0, 8)}.zip`;
+            const zipPath = path.join(outputDir, zipName);
+            await createZipArchive(outputDir, zipPath, rawArtifacts.map(a => a.relativePath));
+            artifacts = [{
+                kind: "file",
+                path: zipPath,
+                relativePath: zipName,
+                fileName: zipName,
+                mimeType: "application/zip",
+                sizeBytes: (await lstat(zipPath)).size,
+            }];
+        } else {
+            artifacts = [];
+        }
+
+        // Copy artifacts to persistent storage (survives workspace cleanup)
+        const persistentArtifacts: PythonInterpreterArtifact[] = [];
+        for (const artifact of artifacts) {
+            const destPath = path.join(persistentArtifactsDir, artifact.fileName);
+            await copyFile(artifact.path, destPath);
+            persistentArtifacts.push({ ...artifact, path: destPath });
+        }
 
         return {
             ok: true,
@@ -429,18 +547,19 @@ async function executePythonCode(
             inputDir,
             outputDir,
             inputFiles,
-            artifacts,
+            artifacts: persistentArtifacts,
             skippedArtifacts,
         };
     } catch (error) {
-        logger.error("execute.failed", {duration: logger.duration(startedAt), error: error instanceof Error ? error : String(error)});
+        logger.error("execute.failed", { duration: logger.duration(startedAt), error: error instanceof Error ? error : String(error) });
         return {
             ok: false,
             phase: "internal",
             error: errorToString(error instanceof Error ? error : String(error)),
         };
     } finally {
-        await rm(tempDir, {
+        // Clean workspace (artifacts already copied to persistent storage)
+        await rm(workspaceDir, {
             recursive: true,
             force: true,
         });
@@ -747,7 +866,7 @@ async function runProcess(params: {
 
         const timer = setTimeout(() => {
             timedOut = true;
-            child.kill("SIGKILL");
+            try { process.kill(-child.pid!, "SIGKILL"); } catch { child.kill("SIGKILL"); }
         }, params.timeoutMs);
 
         const appendOutput = (target: "stdout" | "stderr", chunk: Buffer) => {
@@ -801,7 +920,7 @@ async function runProcess(params: {
 
 function buildSafeEnv(tempDir?: string): NodeJS.ProcessEnv {
     return {
-        PATH: process.env.PATH ?? "",
+        PATH: "/usr/bin:/bin",
         PATHEXT: process.env.PATHEXT ?? "",
         SystemRoot: process.env.SystemRoot ?? "",
         HOME: tempDir ?? os.tmpdir(),
@@ -811,6 +930,50 @@ function buildSafeEnv(tempDir?: string): NodeJS.ProcessEnv {
         LANG: "C.UTF-8",
         LC_ALL: "C.UTF-8",
     };
+}
+
+async function createZipArchive(sourceDir: string, outputPath: string, filePaths: string[]): Promise<void> {
+    const timeoutMs = 30000;
+    return new Promise((resolve, reject) => {
+        let settled = false;
+        let stderr = "";
+
+        const done = (err?: Error) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (err) reject(err);
+            else resolve();
+        };
+
+        const child = spawn("7z", ["a", "-tzip", "-mx1", outputPath, ...filePaths], {
+            cwd: sourceDir,
+            stdio: ["ignore", "pipe", "pipe"],
+            windowsHide: true,
+        });
+
+        const timer = setTimeout(() => {
+            try { process.kill(-child.pid!, "SIGKILL"); } catch { child.kill("SIGKILL"); }
+            done(new Error("zip creation timed out"));
+        }, timeoutMs);
+
+        child.stderr.on("data", (chunk: Buffer) => {
+            stderr += chunk.toString("utf8");
+            if (stderr.length > DEFAULT_MAX_OUTPUT_CHARS) {
+                stderr = stderr.slice(0, DEFAULT_MAX_OUTPUT_CHARS);
+                child.kill("SIGKILL");
+            }
+        });
+
+        child.on("error", (err) => done(err));
+        child.on("close", (exitCode) => {
+            if (exitCode === 0) {
+                done();
+            } else {
+                done(new Error(`7z exited with code ${exitCode}: ${stderr.slice(0, 500)}`));
+            }
+        });
+    });
 }
 
 function errorToString(error: Error | string | object | null | undefined): string {

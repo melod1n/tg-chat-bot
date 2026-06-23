@@ -55,7 +55,7 @@ export const TOOL_RANKER_TOOL_INFOS = {
     get_financial_market_data: tool(
         "get_financial_market_data",
         "Get current market, price, currency, or ticker data.",
-        "Use for current/recent stocks, crypto, fiat exchange rates, commodities, indices, futures, and market prices.",
+        "Use ONLY for real current/recent stocks, crypto, fiat exchange rates, commodities, indices, futures, and market prices. Do NOT use for synthetic business numbers, custom datasets, or plotting arbitrary sales values.",
         [
             example("сколько сейчас BTC?", ["get_financial_market_data"]),
             example("курс USD/RUB", ["get_financial_market_data"]),
@@ -122,20 +122,23 @@ export const TOOL_RANKER_TOOL_INFOS = {
             example("проверь docker logs", ["shell_execute"]),
         ],
     ),
-    python_interpreter: tool(
-        "python_interpreter",
-        "Execute Python code.",
-        "Use when the user explicitly asks to run Python code, execute Python, calculate with Python, or test a Python script.",
+    local_python_interpreter: tool(
+        "local_python_interpreter",
+        "Execute local Python code for calculations, charting, visualization, and file generation.",
+        "Use for local Python execution, calculations, plotting charts from inline numeric data, visualizing provided values or series, generating diagrams from user-provided numbers, and local file/image generation.",
         [
-            example("выполни этот python код", ["python_interpreter"]),
-            example("посчитай это питоном", ["python_interpreter"]),
-            example("напиши и запусти python скрипт", ["python_interpreter"]),
+            example("выполни этот python код", ["local_python_interpreter"]),
+            example("посчитай это питоном", ["local_python_interpreter"]),
+            example("напиши и запусти python скрипт", ["local_python_interpreter"]),
+            example("построй график квартальных продаж Q1 120 Q2 1250 Q3 1230 Q4 5012", ["local_python_interpreter"]),
+            example("сделай столбчатую диаграмму по этим числам", ["local_python_interpreter"]),
+            example("визуализируй ряд значений", ["local_python_interpreter"]),
         ],
     ),
     code_interpreter: tool(
         "code_interpreter",
         "Run sandboxed code and data analysis.",
-        "Use for sandbox computation, data/file analysis, CSV processing, archive processing, charts, tables, and generated reports.",
+        "Use for sandboxed analysis of uploaded files, CSVs, tables, and archives, plus generated reports. Prefer this for file-based analysis, not general local charting from inline numeric values.",
         [
             example("проанализируй CSV", ["code_interpreter"]),
             example("построй график", ["code_interpreter"]),
@@ -341,15 +344,15 @@ function buildPriorityLines(tools: readonly ToolRankerToolInfo[]): string[] {
     };
 
     pushIfAvailable("get_datetime", "current date/time -> get_datetime");
-    pushIfAvailable("get_financial_market_data", "market prices, currency, crypto, stocks -> get_financial_market_data");
+    pushIfAvailable("get_financial_market_data", "real current/recent market prices, currency, crypto, stocks -> get_financial_market_data");
     pushIfAvailable("get_weather", "weather or forecast -> get_weather");
     pushIfAvailable("image_generation", "image creation or editing -> image_generation");
     pushIfAvailable("file_search", "uploaded/vector documents -> file_search");
     pushIfAvailable("manage_files", "local filesystem operations (read/write/search/edit/dirs/attachments) -> manage_files");
     pushIfAvailable("manage_memory", "user memory or assistant memory operations (remember/forget/inspect) -> manage_memory");
     pushIfAvailable("shell_execute", "terminal commands, builds, tests, git, docker -> shell_execute");
-    pushIfAvailable("python_interpreter", "explicit Python execution -> python_interpreter");
-    pushIfAvailable("code_interpreter", "sandbox computation or data analysis -> code_interpreter");
+    pushIfAvailable("local_python_interpreter", "explicit Python execution or charting/visualization from inline data -> local_python_interpreter");
+    pushIfAvailable("code_interpreter", "sandbox/file analysis for uploaded data, CSVs, or archives -> code_interpreter");
 
     return lines;
 }

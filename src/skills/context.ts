@@ -16,6 +16,10 @@ export class SkillContext {
         this.environmentGates.set(skillName.toLowerCase(), condition);
     }
 
+    getEnvironmentGate(skillName: string): (() => boolean) | undefined {
+        return this.environmentGates.get(skillName.toLowerCase());
+    }
+
     setPersistenceHook(hook: PersistenceHook): void {
         this.persistenceHook = hook;
     }

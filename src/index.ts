@@ -88,9 +88,9 @@ import {PersonaToggle} from "./callback_commands/persona-toggle.js";
 import {SkillLoader} from "./skills/loader.js";
 import {skillRegistry} from "./skills/registry.js";
 import {skillContext} from "./skills/context.js";
-import {saveActiveSkills} from "./persistence/user-skill-state.js";
+import {saveActiveSkills, saveDisabledSkills} from "./persistence/user-skill-state.js";
 import {personaRegistry} from "./personas/registry.js";
-import {personaContext, loadActivePersona, saveActivePersona} from "./personas/context.js";
+import {personaContext, saveActivePersona, savePersonaSettings} from "./personas/context.js";
 
 process.setUncaughtExceptionCaptureCallback(logError);
 
@@ -292,9 +292,20 @@ async function main() {
         skillContext.registerEnvironmentGate("file-master", () =>
             Boolean(Environment.FILE_TOOLS_ROOT_DIR && Environment.ENABLE_FS_TOOLS),
         );
+        skillContext.registerEnvironmentGate("get-datetime", () =>
+            Environment.INJECT_CURRENT_TIME_ISO === false && Environment.INJECT_CURRENT_TIMEZONE === false,
+        );
 
         // Persist active skills to disk on every toggle
         skillContext.setPersistenceHook((userId, activeNames) => {
+            const availableNames = new Set([
+                ...skillRegistry.list().map(s => s.frontmatter.name.toLowerCase()),
+                ...skillRegistry.getUserSkills(userId).map(s => s.frontmatter.name.toLowerCase()),
+            ]);
+            const disabled = [...availableNames].filter(name => !activeNames.has(name));
+            saveDisabledSkills(userId, disabled).catch(err =>
+                console.error("Failed to persist disabled skills:", err),
+            );
             saveActiveSkills(userId, activeNames).catch(err =>
                 console.error("Failed to persist active skills:", err),
             );
@@ -308,6 +319,9 @@ async function main() {
         // Persist active persona to disk on every toggle
         personaContext.setPersistenceHook((userId, name) => {
             saveActivePersona(userId, name).catch((err) => console.error("[personas] persist failed", err));
+        });
+        personaContext.setEnabledPersistenceHook((userId, enabled) => {
+            savePersonaSettings(userId, {enabled}).catch((err) => console.error("[personas] settings persist failed", err));
         });
         return {count: personaRegistry.list().length};
     }, () => ({}));
