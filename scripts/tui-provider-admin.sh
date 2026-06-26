@@ -46,9 +46,12 @@ CAP_LABEL=(
 sql()          { sqlite3 -separator $'\t' "$DB" "$@"; }
 now()          { date -u +"%Y-%m-%dT%H:%M:%S.000Z"; }
 s_escape()     { printf '%s' "${1//\'/\'\'}"; }
-json_get()     { sql "SELECT COALESCE(json_extract(configJson, '$.$1'), '') FROM ai_provider_instances WHERE id=$2"; }
-json_get_chat(){ sql "SELECT COALESCE(json_extract(configJson, '$.targets.chat.$1'), '') FROM ai_provider_instances WHERE id=$2"; }
-json_has()     { [[ -n "$(json_get "$1" "$2")" && "$(json_get "$1" "$2")" != "null" ]]; }
+
+# Get field from a specific purpose target
+target_field() {
+    local purpose="$1" field="$2" id="$3"
+    sql "SELECT COALESCE(\"$field\", '') FROM ai_provider_instance_targets WHERE \"providerInstanceId\"=$id AND \"purpose\"='$purpose'"
+}
 
 # ------------------------------------------------------------------
 # Terminal helpers
@@ -82,38 +85,37 @@ preview_provider() {
             '  Enabled:     ' || CASE p.enabled WHEN 1 THEN 'Yes' ELSE 'No' END || '\n' ||
             '  Order:       ' || p.sortOrder || '\n' ||
             '  Default:     ' || CASE p.isDefault WHEN 1 THEN 'Yes' ELSE 'No' END || '\n' ||
+            '  Max Req:     ' || COALESCE(p.maxConcurrentRequests, 3) || '\n' ||
             '  Updated:     ' || substr(p.updatedAt, 1, 16) || '\n' ||
             '\n  Chat targets:\n' ||
-            '    Model:     ' || COALESCE(json_extract(p.configJson, '\$.targets.chat.model'), '—') || '\n' ||
-            '    Base URL:  ' || COALESCE(json_extract(p.configJson, '\$.targets.chat.baseUrl'), '—') || '\n' ||
+            '    Model:     ' || COALESCE(t.model, '—') || '\n' ||
+            '    Base URL:  ' || COALESCE(t.baseUrl, '—') || '\n' ||
             '    API Key:   ' || CASE
-                WHEN json_extract(p.configJson, '\$.targets.chat.apiKey') IS NOT NULL
-                THEN substr(COALESCE(json_extract(p.configJson, '\$.targets.chat.apiKey'), ''), 1, 14) || '…'
+                WHEN t.apiKey IS NOT NULL
+                THEN substr(t.apiKey, 1, 14) || '…'
                 ELSE '—'
             END || '\n' ||
             '\n  Other capabilities with own config:\n' ||
             COALESCE(
-                (SELECT group_concat('    • ' || key, '\n')
-                 FROM json_each(json_extract(p.configJson, '\$.targets'))
-                 WHERE key != 'chat' AND value IS NOT NULL AND json_type(value) = 'object'
-                   AND (json_extract(value, '\$.model') IS NOT NULL
-                     OR json_extract(value, '\$.baseUrl') IS NOT NULL
-                     OR json_extract(value, '\$.apiKey') IS NOT NULL)
+                (SELECT group_concat('    • ' || purpose, '\n')
+                 FROM ai_provider_instance_targets
+                 WHERE \"providerInstanceId\" = p.id AND \"purpose\" != 'chat'
+                   AND (\"model\" IS NOT NULL OR \"baseUrl\" IS NOT NULL OR \"apiKey\" IS NOT NULL)
                 ),
                 '    (all inherit from chat)'
             ) || '\n' ||
             '\n  Tiers:\n' ||
             '    ' || COALESCE(
-                (SELECT group_concat(t.tier, ', ')
-                 FROM ai_provider_instance_tiers t
-                 WHERE t.providerInstanceId = p.id),
+                (SELECT group_concat(tier, ', ')
+                 FROM ai_provider_instance_tiers
+                 WHERE \"providerInstanceId\" = p.id),
                 '—'
             )
         FROM ai_provider_instances p
+        LEFT JOIN ai_provider_instance_targets t ON t.\"providerInstanceId\" = p.id AND t.\"purpose\" = 'chat'
         WHERE p.id = $id
     ")
-    printf "%b
-" "$detail"
+    printf "%b\n" "$detail"
 }
 
 # ------------------------------------------------------------------
@@ -125,8 +127,9 @@ list_providers_fzf() {
                CASE p.enabled WHEN 1 THEN '✅' ELSE '❌' END || ' │ ' ||
                printf('%-18s', p.providerType) || ' │ ' ||
                printf('%-25s', p.displayName) || ' │ ' ||
-               COALESCE(json_extract(p.configJson, '\$.targets.chat.model'), '—')
+               COALESCE(t.model, '—')
         FROM ai_provider_instances p
+        LEFT JOIN ai_provider_instance_targets t ON t.\"providerInstanceId\" = p.id AND t.\"purpose\" = 'chat'
         ORDER BY p.sortOrder, p.id
     "
 }
@@ -271,6 +274,7 @@ edit_provider() {
                 echo -n "  Type $(red 'yes') to confirm: "
                 read -r ans
                 if [[ "$ans" == "yes" ]]; then
+                    sql "DELETE FROM ai_provider_instance_targets WHERE providerInstanceId=$id"
                     sql "DELETE FROM ai_provider_instance_tiers WHERE providerInstanceId=$id"
                     sql "DELETE FROM ai_provider_instances WHERE id=$id"
                     status "Deleted provider #$id"
@@ -294,18 +298,17 @@ edit_capabilities() {
     local type_ name chat_model
     type_=$(sql "SELECT providerType FROM ai_provider_instances WHERE id=$id")
     name=$(sql "SELECT displayName FROM ai_provider_instances WHERE id=$id")
-    chat_model=$(json_get_chat "model" "$id")
+    chat_model=$(target_field "chat" "model" "$id")
 
     local header_escaped="Capabilities: #$id — $name  (chat fallback: $chat_model)"
 
     while true; do
         local caps_menu=""
         for cap in "${!CAP_LABEL[@]}"; do
-            local cap_key="targets.$cap"
             local cap_model cap_base cap_key_present inherits
-            cap_model=$(json_get "$cap_key.model" "$id")
-            cap_base=$(json_get "$cap_key.baseUrl" "$id")
-            cap_key_present=$(json_get "$cap_key.apiKey" "$id")
+            cap_model=$(target_field "$cap" "model" "$id")
+            cap_base=$(target_field "$cap" "baseUrl" "$id")
+            cap_key_present=$(target_field "$cap" "apiKey" "$id")
 
             if [[ "$cap" == "chat" ]]; then
                 # Chat is always present
@@ -357,11 +360,10 @@ edit_capabilities() {
 # ------------------------------------------------------------------
 edit_single_capability() {
     local id="$1" cap="$2" type_="$3"
-    local cap_key="targets.$cap"
     local cur_model cur_base cur_key
-    cur_model=$(json_get "$cap_key.model" "$id")
-    cur_base=$(json_get "$cap_key.baseUrl" "$id")
-    cur_key=$(json_get "$cap_key.apiKey" "$id")
+    cur_model=$(target_field "$cap" "model" "$id")
+    cur_base=$(target_field "$cap" "baseUrl" "$id")
+    cur_key=$(target_field "$cap" "apiKey" "$id")
 
     while true; do
         local sub_menu=""
@@ -444,33 +446,25 @@ edit_single_capability() {
 # ------------------------------------------------------------------
 upsert_cap_field() {
     local id="$1" cap="$2" field="$3" value="$4"
-    local cur_config new_config
-    cur_config=$(sql "SELECT configJson FROM ai_provider_instances WHERE id=$id")
-    # Ensure targets.$cap exists, then set the field
-    new_config=$(echo "$cur_config" | jq --arg cap "$cap" --arg f "$field" --arg v "$value" \
-        '.targets[$cap] = (.targets[$cap] // {}) | .targets[$cap][$f] = $v')
-    sql "UPDATE ai_provider_instances SET configJson='$(s_escape "$new_config")', updatedAt='$(now)' WHERE id=$id"
+    # Ensure target row exists, then update the field
+    sql "INSERT OR IGNORE INTO ai_provider_instance_targets (\"providerInstanceId\", \"purpose\") VALUES ($id, '$(s_escape "$cap")')"
+    sql "UPDATE ai_provider_instance_targets SET \"$field\"='$(s_escape "$value")' WHERE \"providerInstanceId\"=$id AND \"purpose\"='$(s_escape "$cap")'"
+    sql "UPDATE ai_provider_instances SET \"updatedAt\"='$(now)' WHERE \"id\"=$id"
 }
 
 remove_cap_field() {
     local id="$1" cap="$2" field="$3"
-    local cur_config new_config
-    cur_config=$(sql "SELECT configJson FROM ai_provider_instances WHERE id=$id")
-    new_config=$(echo "$cur_config" | jq --arg cap "$cap" --arg f "$field" \
-        'if .targets[$cap] then del(.targets[$cap][$f]) else . end')
-    # Remove the capability entirely if it's now empty
-    new_config=$(echo "$new_config" | jq --arg cap "$cap" \
-        'if .targets[$cap] and (.targets[$cap] | length) == 0 then del(.targets[$cap]) else . end')
-    sql "UPDATE ai_provider_instances SET configJson='$(s_escape "$new_config")', updatedAt='$(now)' WHERE id=$id"
+    sql "UPDATE ai_provider_instance_targets SET \"$field\"=NULL WHERE \"providerInstanceId\"=$id AND \"purpose\"='$(s_escape "$cap")'"
+    # Clean up rows that are now fully empty
+    sql "DELETE FROM ai_provider_instance_targets WHERE \"providerInstanceId\"=$id AND \"purpose\"='$(s_escape "$cap")' AND \"model\" IS NULL AND \"baseUrl\" IS NULL AND \"apiKey\" IS NULL AND (\"systemPromptAdditions\" IS NULL OR \"systemPromptAdditions\" = '')"
+    sql "UPDATE ai_provider_instances SET \"updatedAt\"='$(now)' WHERE \"id\"=$id"
 }
 
 remove_capability_from_config() {
     local id="$1" cap="$2"
     [[ "$cap" == "chat" ]] && { error_msg "Cannot remove chat capability"; return; }
-    local cur_config new_config
-    cur_config=$(sql "SELECT configJson FROM ai_provider_instances WHERE id=$id")
-    new_config=$(echo "$cur_config" | jq --arg cap "$cap" 'del(.targets[$cap])')
-    sql "UPDATE ai_provider_instances SET configJson='$(s_escape "$new_config")', updatedAt='$(now)' WHERE id=$id"
+    sql "DELETE FROM ai_provider_instance_targets WHERE \"providerInstanceId\"=$id AND \"purpose\"='$(s_escape "$cap")'"
+    sql "UPDATE ai_provider_instances SET \"updatedAt\"='$(now)' WHERE \"id\"=$id"
 }
 
 # ------------------------------------------------------------------
@@ -577,16 +571,6 @@ create_provider() {
     local api_key
     input "API Key (optional)" "" api_key 1
 
-    # Build configJson
-    local config_json
-    config_json=$(jq -n \
-        --arg model "$model" \
-        --arg baseUrl "$base_url" \
-        --arg apiKey "$api_key" \
-        '{targets: {chat: {model: $model}}} |
-         if $baseUrl != "" then .targets.chat.baseUrl = $baseUrl else . end |
-         if $apiKey != "" then .targets.chat.apiKey = $apiKey else . end')
-
     # Sort order: max + 1
     local max_sort
     max_sort=$(sql "SELECT COALESCE(MAX(sortOrder), 0) FROM ai_provider_instances")
@@ -596,10 +580,13 @@ create_provider() {
     local new_id
     new_id=$(sql "
         INSERT INTO ai_provider_instances
-            (providerType, displayName, enabled, sortOrder, isDefault, configJson, createdAt, updatedAt)
-        VALUES ('$provider_type', '$(s_escape "$display_name")', 1, $new_sort, 0, '$(s_escape "$config_json")', '$ts', '$ts');
+            (providerType, displayName, enabled, sortOrder, isDefault, maxConcurrentRequests, createdAt, updatedAt)
+        VALUES ('$provider_type', '$(s_escape "$display_name")', 1, $new_sort, 0, 3, '$ts', '$ts');
         SELECT last_insert_rowid();
     ")
+
+    # Insert chat target
+    sql "INSERT INTO ai_provider_instance_targets (\"providerInstanceId\", \"purpose\", \"model\", \"baseUrl\", \"apiKey\") VALUES ($new_id, 'chat', '$(s_escape "$model")', '$(s_escape "$base_url")', '$(s_escape "$api_key")')"
 
     # Tiers: multi-select with fzf
     echo ""
@@ -644,6 +631,7 @@ delete_provider() {
     echo -n "  Type $(red 'yes') to confirm delete, anything else to cancel: "
     read -r ans
     if [[ "$ans" == "yes" ]]; then
+        sql "DELETE FROM ai_provider_instance_targets WHERE providerInstanceId=$id"
         sql "DELETE FROM ai_provider_instance_tiers WHERE providerInstanceId=$id"
         sql "DELETE FROM ai_provider_instances WHERE id=$id"
         status "Deleted provider #$id"
