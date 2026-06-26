@@ -6,10 +6,11 @@ import {createAiCancelRequest, finishAiRequest, setAiCancelMessageId} from "./ca
 import {TelegramStreamMessage} from "./telegram-stream-message.js";
 import type {AiDownloadedFile} from "./telegram-attachments.js";
 import {attachmentsToDownloadedFiles, cleanupDownloads} from "./telegram-attachments.js";
-import {aiProviderRequestQueue} from "./provider-request-queue.js";
+import {aiProviderRequestQueue, type AiRequestQueueTarget} from "./provider-request-queue.js";
 import {
     AI_VOICE_MODE_TRANSCRIPT,
     resolveAiContextSizeForUser,
+    resolveEffectiveAiProviderInstanceForUser,
     resolveAiImageOutputModeForUser,
     resolveAiProviderInstanceRuntimeConfigForUser,
     resolveAiResponseLanguageForUser,
@@ -224,6 +225,11 @@ export async function runUnifiedAi(options: UnifiedRunOptions): Promise<void> {
     );
     cancel.onCancel = () => streamMessage.cancel(cancel.provider);
     const queueTarget = resolveAiRequestQueueTarget(options, config, requestedAttachmentKinds);
+    // Set maxConcurrentRequests from user's provider instance
+    const effectiveInstance = await resolveEffectiveAiProviderInstanceForUser(options.msg.from?.id);
+    if (effectiveInstance) {
+        queueTarget.maxConcurrentRequests = effectiveInstance.maxConcurrentRequests;
+    }
     aiLog("debug", "run.queue.target", {requestId, target: aiLogProviderTarget(queueTarget), cancelId: cancel.id});
     const aiRequestStartedAt = new Date().toISOString();
     recordAiRequestStart();

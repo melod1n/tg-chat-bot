@@ -136,11 +136,16 @@ function currentTimePromptLines(config: RuntimeConfigSnapshot): string[] {
     const lines: string[] = [];
 
     if (config.injectCurrentTimeIso) {
-        lines.push(`Current time (ISO 8601): ${new Date().toISOString()}`);
+        lines.push(`Current time (ISO 8601, UTC): ${new Date().toISOString()}`);
     }
 
     if (config.injectCurrentTimezone) {
         lines.push(`Current timezone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}`);
+    }
+
+    if (config.injectCurrentTimeIso || config.injectCurrentTimezone) {
+        lines.push("Use the timezone above when explaining local time to the user.");
+        lines.push("When answering time/date questions, prefer the system timezone unless the user explicitly asks for another timezone.");
     }
 
     return lines;
@@ -323,6 +328,7 @@ function buildSystemInstruction(
     return [
         config.useSystemPrompt ? getResponseLanguageInstruction(responseLanguage) : null,
         config.systemPrompt && config.useSystemPrompt ? config.systemPrompt : null,
+        "Never write tool calls as text. Use the tool/function call interface whenever you need an available tool.",
         ...currentTimePromptLines(config),
         additions?.trim() ? additions.trim() : null,
         memoryInstruction?.trim() ? memoryInstruction.trim() : null,

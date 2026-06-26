@@ -6,9 +6,6 @@ import {createMistralClient} from "./ai-runtime-target.js";
 import {aiLog, aiLogDuration, aiLogProviderTarget, aiLogToolCall} from "../logging/ai-logger.js";
 import {AiProvider} from "../model/ai-provider.js";
 import {getProviderAdapter} from "./provider-adapters.js";
-import {runToolRankStage} from "./tool-rank-stage.js";
-import {ensureToolsSelected} from "./tool-mappers.js";
-import {MANAGE_MEMORY_NAME} from "./tools/user-memory.js";
 
 import {allToolSchemaNames, MAX_TOOL_ROUNDS, roundStatus, StreamingToolCallAccumulator} from "./unified-ai-runner.shared.js";
 import type {MistralDocumentReference, RuntimeConfigSnapshot, ToolCallData, ToolExecutionMemory} from "./unified-ai-runner.shared.js";
@@ -18,6 +15,7 @@ import {runToolLoopRounds} from "./tool-loop-runner.js";
 import {runSingleModelRequest} from "./model-call-stage.js";
 import type {Message} from "typescript-telegram-bot-api";
 import {skillRegistry} from "../skills/registry.js";
+import {PSEUDO_TOOL_CALL_FALLBACK_TEXT, detectPseudoToolCallStart, parsePseudoToolCall} from "./pseudo-tool-call-guard.js";
 
 export async function runMistral(
     msg: Message,
@@ -65,17 +63,7 @@ export async function runMistral(
             aiLog("debug", "mistral.round.start", {round, messages: messages.length, stream});
             if (signal.aborted) throw new Error("Aborted");
 
-            const rankResult = await runToolRankStage({
-                provider: AiProvider.MISTRAL,
-                model: config.mistralChatTarget.model,
-                round,
-                config,
-                availableTools,
-                messages,
-                streamMessage,
-                signal,
-            });
-            const filteredTools = ensureToolsSelected(availableTools, rankResult.filteredTools, [MANAGE_MEMORY_NAME]);
+            const filteredTools = availableTools;
             const requestTools = filteredTools.length ? filteredTools : undefined;
 
             streamMessage.setStatus(roundStatus(round, firstRoundStatus) ?? "");
@@ -93,34 +81,42 @@ export async function runMistral(
                 });
                 const message = response.choices?.[0]?.message;
                 const text = typeof message?.content === "string" ? message.content : JSON.stringify(message?.content ?? "");
-                streamMessage.append(text);
                 const calls = adapter.extractToolCalls(message);
-                aiLog(calls.length ? "info" : "success", calls.length ? "mistral.tool_calls" : "mistral.run.done", {
+                const pseudoCall = !calls.length ? parsePseudoToolCall(text, `pseudo_mistral_${round}`) : null;
+                const availablePseudoCall = pseudoCall && allToolSchemaNames(requestTools ?? []).includes(pseudoCall.name)
+                    ? pseudoCall
+                    : null;
+                if (!availablePseudoCall) {
+                    streamMessage.append(text);
+                }
+
+                const effectiveCalls = availablePseudoCall ? [availablePseudoCall] : calls;
+                aiLog(effectiveCalls.length ? "info" : "success", availablePseudoCall ? "mistral.pseudo_tool_call" : calls.length ? "mistral.tool_calls" : "mistral.run.done", {
                     round,
-                    duration: calls.length ? aiLogDuration(roundStartedAt) : aiLogDuration(runnerStartedAt),
+                    duration: effectiveCalls.length ? aiLogDuration(roundStartedAt) : aiLogDuration(runnerStartedAt),
                     textChars: text.length,
-                    calls: calls.map(aiLogToolCall),
+                    calls: effectiveCalls.map(aiLogToolCall),
                 });
-                if (!calls.length) return {shouldContinue: false};
+                if (!effectiveCalls.length) return {shouldContinue: false};
                 messages.push({
                     role: "assistant",
-                    content: text,
-                    toolCalls: calls.map(call => ({
+                    content: availablePseudoCall ? "" : text,
+                    toolCalls: effectiveCalls.map(call => ({
                         id: call.id,
                         function: {name: call.name, arguments: call.argumentsText},
                     })),
                 });
                 requestMessages.push({
                     role: "assistant",
-                    content: text,
-                    toolCalls: calls.map(call => ({
+                    content: availablePseudoCall ? "" : text,
+                    toolCalls: effectiveCalls.map(call => ({
                         id: call.id,
                         function: {name: call.name, arguments: call.argumentsText},
                     })),
                 });
                 await executeToolBatchWithAdapter({
                     userId: msg.from?.id,
-                    toolCalls: calls,
+                    toolCalls: effectiveCalls,
                     streamMessage,
                     toolContext: {
                         ...toolContext,
@@ -134,7 +130,7 @@ export async function runMistral(
                 const continuation = decideToolLoopContinuation({
                     round,
                     maxRounds: MAX_TOOL_ROUNDS,
-                    toolCalls: calls,
+                    toolCalls: effectiveCalls,
                 });
                 if (!continuation.continue && continuation.reason === "max_rounds_reached") {
                     aiLog("warn", "mistral.tool_loop.max_rounds_reached", {
@@ -156,7 +152,10 @@ export async function runMistral(
             });
             aiLog("debug", "mistral.stream.open", {round});
             let calls: ToolCallData[] = [];
-            const roundTextStart = streamMessage.getText().length;
+            const preRoundText = streamMessage.getText();
+            const roundTextStart = preRoundText.length;
+            let rawRoundText = "";
+            let roundPseudoToolCallSuppressed = false;
             const toolCallAccumulator = new StreamingToolCallAccumulator("mistral_stream", round);
 
             for await (const event of streamResponse) {
@@ -165,7 +164,15 @@ export async function runMistral(
                 const choice = event.data?.choices?.[0];
                 const delta = choice?.delta;
                 const mistralDelta = delta;
-                streamMessage.append(adapter.extractTextDelta(mistralDelta));
+                const textDelta = adapter.extractTextDelta(mistralDelta);
+                rawRoundText += textDelta;
+                if (!roundPseudoToolCallSuppressed && detectPseudoToolCallStart(rawRoundText)) {
+                    roundPseudoToolCallSuppressed = true;
+                    streamMessage.replaceText(preRoundText);
+                }
+                if (!roundPseudoToolCallSuppressed) {
+                    streamMessage.append(textDelta);
+                }
 
                 const rawDeltaCalls = adapter.extractStreamingToolCalls(mistralDelta);
                 if (rawDeltaCalls.length) {
@@ -174,14 +181,28 @@ export async function runMistral(
                     await streamMessage.flush();
                 }
             }
-            aiLog(calls.length ? "info" : "success", calls.length ? "mistral.tool_calls" : "mistral.run.done", {
+            let availablePseudoCall: ToolCallData | null = null;
+            if (!calls.length) {
+                const pseudoCall = parsePseudoToolCall(rawRoundText, `pseudo_mistral_stream_${round}`);
+                availablePseudoCall = pseudoCall && allToolSchemaNames(requestTools ?? []).includes(pseudoCall.name)
+                    ? pseudoCall
+                    : null;
+                if (availablePseudoCall) {
+                    streamMessage.replaceText(preRoundText);
+                    calls = [availablePseudoCall];
+                } else if (roundPseudoToolCallSuppressed) {
+                    streamMessage.replaceText(PSEUDO_TOOL_CALL_FALLBACK_TEXT);
+                }
+            }
+
+            aiLog(calls.length ? "info" : "success", availablePseudoCall ? "mistral.pseudo_tool_call" : calls.length ? "mistral.tool_calls" : "mistral.run.done", {
                 round,
                 duration: calls.length ? aiLogDuration(roundStartedAt) : aiLogDuration(runnerStartedAt),
-                textChars: streamMessage.getText().slice(roundTextStart).length,
+                textChars: rawRoundText.length,
                 calls: calls.map(aiLogToolCall),
             });
             if (!calls.length) return {shouldContinue: false};
-            const roundText = streamMessage.getText().slice(roundTextStart);
+            const roundText = availablePseudoCall ? "" : streamMessage.getText().slice(roundTextStart);
             messages.push({
                 role: "assistant",
                 content: roundText,

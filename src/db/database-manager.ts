@@ -13,7 +13,7 @@ import {Environment} from "../common/environment.js";
 import {appLogger} from "../logging/logger.js";
 import {logError} from "../util/utils.js";
 import type {BoundaryValue} from "../common/boundary-types.js";
-import type {AiProviderInstanceDbRow, AiProviderInstanceTierDbRow, AiRequestDbRow, ArtifactDbRow, AttachmentDbRow, MessageDbRow, RequestAuditDbRow, UserDbRow} from "./db-types.js";
+import type {AiProviderInstanceDbRow, AiProviderInstanceTargetDbRow, AiProviderInstanceTierDbRow, AiRequestDbRow, ArtifactDbRow, AttachmentDbRow, MessageDbRow, RequestAuditDbRow, UserDbRow} from "./db-types.js";
 import type {StoredAttachment} from "../model/stored-attachment.js";
 import type {StoredMessage} from "../model/stored-message.js";
 import type {StoredUser} from "../model/stored-user.js";
@@ -22,7 +22,7 @@ import {createStoredImageAttachment, uniqueStoredAttachments} from "../common/st
 import type {StoredAiRequest} from "../model/stored-ai-request.js";
 import {AiProvider, aiProviderDisplayName} from "../model/ai-provider.js";
 import {resolveAiRuntimeTarget} from "../ai/ai-runtime-target.js";
-import type {AiRuntimePurpose} from "../ai/ai-runtime-target.js";
+import type {AiProviderInstanceTarget, AiRuntimePurpose} from "../ai/ai-runtime-target.js";
 
 export type DatabaseKind = "sqlite" | "postgres";
 
@@ -180,7 +180,7 @@ const AI_PROVIDER_INSTANCE_COLUMNS: readonly string[] = [
     "sortOrder",
     "isDefault",
     "legacyKey",
-    "configJson",
+    "maxConcurrentRequests",
     "createdAt",
     "updatedAt",
 ];
@@ -190,22 +190,20 @@ const AI_PROVIDER_INSTANCE_TIER_COLUMNS: readonly string[] = [
     "tier",
 ];
 
-const SCHEMA_VERSION = 11;
+const AI_PROVIDER_INSTANCE_TARGET_COLUMNS: readonly string[] = [
+    "providerInstanceId",
+    "purpose",
+    "model",
+    "baseUrl",
+    "apiKey",
+    "systemPromptAdditions",
+];
+
+const SCHEMA_VERSION = 12;
 const SCHEMA_META_KEY = "database_schema_version";
 const SQLITE_BIND_VARIABLE_BUDGET = 900;
 
 type LegacyMessageDbRow = MessageDbRow & { photoMaxSizeFilePath: string | null };
-
-type ProviderInstanceTargetConfig = {
-    model?: string;
-    baseUrl?: string;
-    apiKey?: string;
-    systemPromptAdditions?: string | null;
-};
-
-type ProviderInstanceConfigJson = {
-    targets: Partial<Record<AiRuntimePurpose, ProviderInstanceTargetConfig>>;
-};
 
 export class DatabaseManager {
     private static readonly logger = appLogger.child("database");
@@ -335,6 +333,7 @@ export class DatabaseManager {
             && payload.schemaVersion !== 9
             && payload.schemaVersion !== 10
             && payload.schemaVersion !== 11
+            && payload.schemaVersion !== 12
         ) {
             throw new Error(`Unsupported backup schema version: ${payload.schemaVersion}`);
         }
@@ -365,11 +364,22 @@ export class DatabaseManager {
             await tx.execute("DELETE FROM \"users\"");
 
             if (providerInstances.length) {
-                const providerInstanceRows = providerInstances.map(({tiers, ...row}) => row as Omit<StoredAiProviderInstance, "tiers">);
+                const providerInstanceRows = providerInstances.map(({tiers, targets, ...row}) => row as Omit<StoredAiProviderInstance, "tiers" | "targets">);
                 await DatabaseManager.executeBulkUpsert(tx.execute, "ai_provider_instances", AI_PROVIDER_INSTANCE_COLUMNS, ["id"], providerInstanceRows);
                 const providerInstanceTierRows: AiProviderInstanceTierDbRow[] = providerInstances.flatMap(instance => instance.tiers.map(tier => ({providerInstanceId: instance.id, tier})));
                 if (providerInstanceTierRows.length) {
                     await DatabaseManager.executeBulkUpsert(tx.execute, "ai_provider_instance_tiers", AI_PROVIDER_INSTANCE_TIER_COLUMNS, ["providerInstanceId", "tier"], providerInstanceTierRows);
+                }
+                const providerInstanceTargetRows: AiProviderInstanceTargetDbRow[] = providerInstances.flatMap(instance => instance.targets.map(target => ({
+                    providerInstanceId: instance.id,
+                    purpose: target.purpose,
+                    model: target.model ?? null,
+                    baseUrl: target.baseUrl ?? null,
+                    apiKey: target.apiKey ?? null,
+                    systemPromptAdditions: target.systemPromptAdditions ?? null,
+                })));
+                if (providerInstanceTargetRows.length) {
+                    await DatabaseManager.executeBulkUpsert(tx.execute, "ai_provider_instance_targets", AI_PROVIDER_INSTANCE_TARGET_COLUMNS, ["providerInstanceId", "purpose"], providerInstanceTargetRows);
                 }
             }
 
@@ -542,7 +552,7 @@ export class DatabaseManager {
                 "sortOrder",
                 "isDefault",
                 "legacyKey",
-                "configJson",
+                "maxConcurrentRequests",
                 "createdAt",
                 "updatedAt"
             FROM "ai_provider_instances"
@@ -556,11 +566,37 @@ export class DatabaseManager {
             ORDER BY "providerInstanceId", "tier"
         `);
 
+        const targetRows = await DatabaseManager.query<AiProviderInstanceTargetDbRow>(`
+            SELECT
+                "providerInstanceId",
+                "purpose",
+                "model",
+                "baseUrl",
+                "apiKey",
+                "systemPromptAdditions"
+            FROM "ai_provider_instance_targets"
+            ORDER BY "providerInstanceId", "purpose"
+        `);
+
         const tiersByInstance = new Map<number, string[]>();
         for (const row of tiers) {
             const list = tiersByInstance.get(row.providerInstanceId) ?? [];
             list.push(row.tier);
             tiersByInstance.set(row.providerInstanceId, list);
+        }
+
+        const targetsByInstance = new Map<number, AiProviderInstanceTarget[]>();
+        for (const row of targetRows) {
+            const list = targetsByInstance.get(row.providerInstanceId) ?? [];
+            list.push({
+                providerInstanceId: row.providerInstanceId,
+                purpose: row.purpose,
+                model: row.model,
+                baseUrl: row.baseUrl,
+                apiKey: row.apiKey,
+                systemPromptAdditions: row.systemPromptAdditions,
+            });
+            targetsByInstance.set(row.providerInstanceId, list);
         }
 
         return rows.map(row => ({
@@ -571,10 +607,11 @@ export class DatabaseManager {
             sortOrder: row.sortOrder,
             isDefault: row.isDefault === 1,
             legacyKey: row.legacyKey ?? undefined,
-            configJson: row.configJson,
+            maxConcurrentRequests: row.maxConcurrentRequests,
             createdAt: row.createdAt,
             updatedAt: row.updatedAt,
             tiers: (tiersByInstance.get(row.id) ?? []) as StoredAiProviderInstance["tiers"],
+            targets: targetsByInstance.get(row.id) ?? [],
         }));
     }
 
@@ -591,7 +628,8 @@ export class DatabaseManager {
         sortOrder?: number;
         isDefault?: boolean;
         legacyKey?: string | null;
-        configJson?: string;
+        maxConcurrentRequests?: number;
+        targets?: AiProviderInstanceTarget[];
         tiers?: StoredAiProviderInstance["tiers"];
     }): Promise<StoredAiProviderInstance> {
         await DatabaseManager.ready;
@@ -619,10 +657,11 @@ export class DatabaseManager {
                 sortOrder,
                 isDefault: input.isDefault ?? false,
                 legacyKey: input.legacyKey === null ? undefined : (input.legacyKey ?? providerType.toLowerCase()),
-                configJson: input.configJson ?? DatabaseManager.providerInstanceConfigForSeed(providerType),
+                maxConcurrentRequests: input.maxConcurrentRequests ?? 3,
                 createdAt: now,
                 updatedAt: now,
                 tiers: DatabaseManager.normalizeProviderInstanceTiers(input.tiers ?? ["creator", "admin", "user"]),
+                targets: input.targets ?? [],
             } satisfies StoredAiProviderInstance;
 
             if (instance.isDefault) {
@@ -630,14 +669,21 @@ export class DatabaseManager {
             }
 
             await tx.execute(
-                `INSERT INTO "ai_provider_instances" ("id", "providerType", "displayName", "enabled", "sortOrder", "isDefault", "legacyKey", "configJson", "createdAt", "updatedAt") VALUES (${DatabaseManager.placeholder(1)}, ${DatabaseManager.placeholder(2)}, ${DatabaseManager.placeholder(3)}, ${DatabaseManager.placeholder(4)}, ${DatabaseManager.placeholder(5)}, ${DatabaseManager.placeholder(6)}, ${DatabaseManager.placeholder(7)}, ${DatabaseManager.placeholder(8)}, ${DatabaseManager.placeholder(9)}, ${DatabaseManager.placeholder(10)})`,
-                [instance.id, instance.providerType, instance.displayName, instance.enabled ? 1 : 0, instance.sortOrder, instance.isDefault ? 1 : 0, instance.legacyKey ?? null, instance.configJson, instance.createdAt, instance.updatedAt],
+                `INSERT INTO "ai_provider_instances" ("id", "providerType", "displayName", "enabled", "sortOrder", "isDefault", "legacyKey", "maxConcurrentRequests", "createdAt", "updatedAt") VALUES (${DatabaseManager.placeholder(1)}, ${DatabaseManager.placeholder(2)}, ${DatabaseManager.placeholder(3)}, ${DatabaseManager.placeholder(4)}, ${DatabaseManager.placeholder(5)}, ${DatabaseManager.placeholder(6)}, ${DatabaseManager.placeholder(7)}, ${DatabaseManager.placeholder(8)}, ${DatabaseManager.placeholder(9)}, ${DatabaseManager.placeholder(10)})`,
+                [instance.id, instance.providerType, instance.displayName, instance.enabled ? 1 : 0, instance.sortOrder, instance.isDefault ? 1 : 0, instance.legacyKey ?? null, instance.maxConcurrentRequests, instance.createdAt, instance.updatedAt],
             );
 
             for (const tier of instance.tiers) {
                 await tx.execute(
                     `INSERT INTO "ai_provider_instance_tiers" ("providerInstanceId", "tier") VALUES (${DatabaseManager.placeholder(1)}, ${DatabaseManager.placeholder(2)})`,
                     [instance.id, tier],
+                );
+            }
+
+            for (const target of instance.targets) {
+                await tx.execute(
+                    `INSERT INTO "ai_provider_instance_targets" ("providerInstanceId", "purpose", "model", "baseUrl", "apiKey", "systemPromptAdditions") VALUES (${DatabaseManager.placeholder(1)}, ${DatabaseManager.placeholder(2)}, ${DatabaseManager.placeholder(3)}, ${DatabaseManager.placeholder(4)}, ${DatabaseManager.placeholder(5)}, ${DatabaseManager.placeholder(6)})`,
+                    [instance.id, target.purpose, target.model ?? null, target.baseUrl ?? null, target.apiKey ?? null, target.systemPromptAdditions ?? null],
                 );
             }
 
@@ -659,7 +705,8 @@ export class DatabaseManager {
         sortOrder: number;
         isDefault: boolean;
         legacyKey: string | null;
-        configJson: string;
+        maxConcurrentRequests: number;
+        targets: StoredAiProviderInstance["targets"];
         tiers: StoredAiProviderInstance["tiers"];
     }>): Promise<StoredAiProviderInstance | null> {
         await DatabaseManager.ready;
@@ -671,8 +718,9 @@ export class DatabaseManager {
             ...current,
             ...input,
             legacyKey: input.legacyKey === null ? undefined : (input.legacyKey ?? current.legacyKey),
-            configJson: input.configJson ?? current.configJson ?? "{}",
+            maxConcurrentRequests: input.maxConcurrentRequests ?? current.maxConcurrentRequests,
             tiers: input.tiers ? DatabaseManager.normalizeProviderInstanceTiers(input.tiers) : current.tiers,
+            targets: input.targets ?? current.targets,
         } satisfies StoredAiProviderInstance;
 
         const updatedAt = new Date().toISOString();
@@ -686,9 +734,17 @@ export class DatabaseManager {
             }
 
             await tx.execute(
-                `UPDATE "ai_provider_instances" SET "providerType" = ${DatabaseManager.placeholder(1)}, "displayName" = ${DatabaseManager.placeholder(2)}, "enabled" = ${DatabaseManager.placeholder(3)}, "sortOrder" = ${DatabaseManager.placeholder(4)}, "isDefault" = ${DatabaseManager.placeholder(5)}, "legacyKey" = ${DatabaseManager.placeholder(6)}, "configJson" = ${DatabaseManager.placeholder(7)}, "updatedAt" = ${DatabaseManager.placeholder(8)} WHERE "id" = ${DatabaseManager.placeholder(9)}`,
-                [next.providerType, next.displayName, next.enabled ? 1 : 0, next.sortOrder, next.isDefault ? 1 : 0, next.legacyKey ?? null, next.configJson ?? "{}", updatedAt, id],
+                `UPDATE "ai_provider_instances" SET "providerType" = ${DatabaseManager.placeholder(1)}, "displayName" = ${DatabaseManager.placeholder(2)}, "enabled" = ${DatabaseManager.placeholder(3)}, "sortOrder" = ${DatabaseManager.placeholder(4)}, "isDefault" = ${DatabaseManager.placeholder(5)}, "legacyKey" = ${DatabaseManager.placeholder(6)}, "maxConcurrentRequests" = ${DatabaseManager.placeholder(7)}, "updatedAt" = ${DatabaseManager.placeholder(8)} WHERE "id" = ${DatabaseManager.placeholder(9)}`,
+                [next.providerType, next.displayName, next.enabled ? 1 : 0, next.sortOrder, next.isDefault ? 1 : 0, next.legacyKey ?? null, next.maxConcurrentRequests, updatedAt, id],
             );
+
+            await tx.execute(`DELETE FROM "ai_provider_instance_targets" WHERE "providerInstanceId" = ${DatabaseManager.placeholder(1)}`, [id]);
+            for (const target of next.targets) {
+                await tx.execute(
+                    `INSERT INTO "ai_provider_instance_targets" ("providerInstanceId", "purpose", "model", "baseUrl", "apiKey", "systemPromptAdditions") VALUES (${DatabaseManager.placeholder(1)}, ${DatabaseManager.placeholder(2)}, ${DatabaseManager.placeholder(3)}, ${DatabaseManager.placeholder(4)}, ${DatabaseManager.placeholder(5)}, ${DatabaseManager.placeholder(6)})`,
+                    [id, target.purpose, target.model ?? null, target.baseUrl ?? null, target.apiKey ?? null, target.systemPromptAdditions ?? null],
+                );
+            }
 
             await tx.execute(`DELETE FROM "ai_provider_instance_tiers" WHERE "providerInstanceId" = ${DatabaseManager.placeholder(1)}`, [id]);
             for (const tier of next.tiers) {
@@ -716,6 +772,7 @@ export class DatabaseManager {
         const remainingSameProviderCount = remainingSameProviderRows[0]?.count ?? 0;
 
         await DatabaseManager.transaction(async tx => {
+            await tx.execute(`DELETE FROM "ai_provider_instance_targets" WHERE "providerInstanceId" = ${DatabaseManager.placeholder(1)}`, [id]);
             await tx.execute(`DELETE FROM "ai_provider_instance_tiers" WHERE "providerInstanceId" = ${DatabaseManager.placeholder(1)}`, [id]);
             await tx.execute(`DELETE FROM "ai_provider_instances" WHERE "id" = ${DatabaseManager.placeholder(1)}`, [id]);
             await tx.execute(`UPDATE "users" SET "aiProviderInstanceId" = NULL WHERE "aiProviderInstanceId" = ${DatabaseManager.placeholder(1)}`, [id]);
@@ -1145,6 +1202,7 @@ export class DatabaseManager {
         await measure("ensureUsersTable", () => DatabaseManager.ensureUsersTable());
         await measure("ensureAiProviderInstancesTable", () => DatabaseManager.ensureAiProviderInstancesTable());
         await measure("ensureAiProviderInstanceTiersTable", () => DatabaseManager.ensureAiProviderInstanceTiersTable());
+        await measure("ensureAiProviderInstanceTargetsTable", () => DatabaseManager.ensureAiProviderInstanceTargetsTable());
         await measure("seedAiProviderInstancesIfNeeded", () => DatabaseManager.seedAiProviderInstancesIfNeeded());
 
         const currentVersion = await measure("getSchemaVersion", () => DatabaseManager.getSchemaVersion());
@@ -1171,8 +1229,10 @@ export class DatabaseManager {
         await measure("ensureAiRequestsTable", () => DatabaseManager.ensureAiRequestsTable());
         await measure("ensureAiProviderInstancesTable", () => DatabaseManager.ensureAiProviderInstancesTable());
         await measure("ensureAiProviderInstanceTiersTable", () => DatabaseManager.ensureAiProviderInstanceTiersTable());
+        await measure("ensureAiProviderInstanceTargetsTable", () => DatabaseManager.ensureAiProviderInstanceTargetsTable());
         await measure("migrateLegacyMessagePhotoColumn", () => DatabaseManager.migrateLegacyMessagePhotoColumn());
         await measure("migrateLegacyNormalizedTables", () => DatabaseManager.migrateLegacyNormalizedTables());
+        await measure("migrateProviderConfigJsonToTargets", () => DatabaseManager.migrateProviderConfigJsonToTargets());
         await measure("setSchemaVersion", () => DatabaseManager.setSchemaVersion(SCHEMA_VERSION));
 
         DatabaseManager.logger.success("startup.schema.done", {
@@ -1240,6 +1300,7 @@ export class DatabaseManager {
             "DROP INDEX IF EXISTS \"request_audit_requestId_idx\";",
             "DROP INDEX IF EXISTS \"ai_requests_chatId_messageId_idx\";",
             "DROP INDEX IF EXISTS \"ai_requests_status_idx\";",
+            "DROP TABLE IF EXISTS \"ai_provider_instance_targets\";",
             "DROP TABLE IF EXISTS \"ai_provider_instance_tiers\";",
             "DROP TABLE IF EXISTS \"ai_provider_instances\";",
             "DROP TABLE IF EXISTS \"request_audit\";",
@@ -1284,7 +1345,7 @@ export class DatabaseManager {
             "    \"sortOrder\" INTEGER NOT NULL DEFAULT 0,",
             "    \"isDefault\" INTEGER NOT NULL DEFAULT 0,",
             "    \"legacyKey\" TEXT,",
-            "    \"configJson\" TEXT NOT NULL,",
+            "    \"maxConcurrentRequests\" INTEGER NOT NULL DEFAULT 3,",
             "    \"createdAt\" TEXT NOT NULL,",
             "    \"updatedAt\" TEXT NOT NULL",
             ");",
@@ -1294,6 +1355,17 @@ export class DatabaseManager {
             "    \"providerInstanceId\" INTEGER NOT NULL,",
             "    \"tier\" TEXT NOT NULL,",
             "    PRIMARY KEY (\"providerInstanceId\", \"tier\")",
+            ");",
+            "",
+            "CREATE TABLE \"ai_provider_instance_targets\"",
+            "(",
+            "    \"providerInstanceId\" INTEGER NOT NULL,",
+            "    \"purpose\" TEXT NOT NULL,",
+            "    \"model\" TEXT,",
+            "    \"baseUrl\" TEXT,",
+            "    \"apiKey\" TEXT,",
+            "    \"systemPromptAdditions\" TEXT,",
+            "    PRIMARY KEY (\"providerInstanceId\", \"purpose\")",
             ");",
             "",
             "CREATE TABLE \"messages\"",
@@ -1434,7 +1506,7 @@ export class DatabaseManager {
                 DatabaseManager.sqlLiteral(row.sortOrder),
                 DatabaseManager.sqlLiteral(row.isDefault ? 1 : 0),
                 DatabaseManager.sqlLiteral(row.legacyKey ?? null),
-                DatabaseManager.sqlLiteral(row.configJson ?? "{}"),
+                DatabaseManager.sqlLiteral(row.maxConcurrentRequests),
                 DatabaseManager.sqlLiteral(row.createdAt ?? new Date().toISOString()),
                 DatabaseManager.sqlLiteral(row.updatedAt ?? new Date().toISOString()),
             ].join(", ")})`;
@@ -1442,7 +1514,7 @@ export class DatabaseManager {
 
         if (providerInstanceRows.length) {
             lines.push(
-                "INSERT INTO \"ai_provider_instances\" (\"id\", \"providerType\", \"displayName\", \"enabled\", \"sortOrder\", \"isDefault\", \"legacyKey\", \"configJson\", \"createdAt\", \"updatedAt\") VALUES",
+                "INSERT INTO \"ai_provider_instances\" (\"id\", \"providerType\", \"displayName\", \"enabled\", \"sortOrder\", \"isDefault\", \"legacyKey\", \"maxConcurrentRequests\", \"createdAt\", \"updatedAt\") VALUES",
                 `${providerInstanceRows.join(",\n")};`,
                 "",
             );
@@ -1456,6 +1528,23 @@ export class DatabaseManager {
                 lines.push(
                     "INSERT INTO \"ai_provider_instance_tiers\" (\"providerInstanceId\", \"tier\") VALUES",
                     `${tierRows.join(",\n")};`,
+                    "",
+                );
+            }
+
+            const targetRows = (payload.aiProviderInstances ?? []).flatMap(instance => (instance.targets ?? []).map(target => `(${[
+                DatabaseManager.sqlLiteral(instance.id),
+                DatabaseManager.sqlLiteral(target.purpose),
+                DatabaseManager.sqlLiteral(target.model ?? null),
+                DatabaseManager.sqlLiteral(target.baseUrl ?? null),
+                DatabaseManager.sqlLiteral(target.apiKey ?? null),
+                DatabaseManager.sqlLiteral(target.systemPromptAdditions ?? null),
+            ].join(", ")})`));
+
+            if (targetRows.length) {
+                lines.push(
+                    "INSERT INTO \"ai_provider_instance_targets\" (\"providerInstanceId\", \"purpose\", \"model\", \"baseUrl\", \"apiKey\", \"systemPromptAdditions\") VALUES",
+                    `${targetRows.join(",\n")};`,
                     "",
                 );
             }
@@ -1746,10 +1835,18 @@ export class DatabaseManager {
             sortOrder: DatabaseManager.normalizeInt(instance.sortOrder, "ai_provider_instances.sortOrder"),
             isDefault: !!instance.isDefault,
             legacyKey: DatabaseManager.normalizeNullableString(instance.legacyKey, "ai_provider_instances.legacyKey") ?? undefined,
-            configJson: DatabaseManager.normalizeNullableString(instance.configJson, "ai_provider_instances.configJson") ?? "{}",
+            maxConcurrentRequests: typeof instance.maxConcurrentRequests === "number" ? instance.maxConcurrentRequests : 3,
             createdAt: DatabaseManager.normalizeNullableString(instance.createdAt, "ai_provider_instances.createdAt") ?? new Date().toISOString(),
             updatedAt: DatabaseManager.normalizeNullableString(instance.updatedAt, "ai_provider_instances.updatedAt") ?? new Date().toISOString(),
             tiers: Array.isArray(instance.tiers) ? instance.tiers.filter((tier): tier is StoredAiProviderInstance["tiers"][number] => typeof tier === "string") : [],
+            targets: Array.isArray(instance.targets) ? instance.targets.map(target => ({
+                providerInstanceId: DatabaseManager.normalizeInt(instance.id, "ai_provider_instances.id"),
+                purpose: DatabaseManager.normalizeString(target.purpose, "ai_provider_instance_targets.purpose"),
+                model: DatabaseManager.normalizeNullableString(target.model, "ai_provider_instance_targets.model") ?? undefined,
+                baseUrl: DatabaseManager.normalizeNullableString(target.baseUrl, "ai_provider_instance_targets.baseUrl") ?? undefined,
+                apiKey: DatabaseManager.normalizeNullableString(target.apiKey, "ai_provider_instance_targets.apiKey") ?? undefined,
+                systemPromptAdditions: DatabaseManager.normalizeNullableString(target.systemPromptAdditions, "ai_provider_instance_targets.systemPromptAdditions") ?? undefined,
+            })) : [],
         };
     }
 
@@ -2312,11 +2409,16 @@ export class DatabaseManager {
                 "sortOrder" INTEGER NOT NULL DEFAULT 0,
                 "isDefault" INTEGER NOT NULL DEFAULT 0,
                 "legacyKey" TEXT,
-                "configJson" TEXT NOT NULL,
+                "maxConcurrentRequests" INTEGER NOT NULL DEFAULT 3,
                 "createdAt" TEXT NOT NULL,
                 "updatedAt" TEXT NOT NULL
             )
         `);
+
+        const columns = await DatabaseManager.getTableColumns("ai_provider_instances");
+        if (!columns.has("maxConcurrentRequests")) {
+            await DatabaseManager.execute(`ALTER TABLE "ai_provider_instances" ADD COLUMN "maxConcurrentRequests" INTEGER`);
+        }
     }
 
     private static async ensureAiProviderInstanceTiersTable(): Promise<void> {
@@ -2330,49 +2432,107 @@ export class DatabaseManager {
         `);
     }
 
-    private static providerInstanceConfigForSeed(provider: AiProvider): string {
-        function sanitizeApiKeys(obj: unknown): void {
-            if (!obj || typeof obj !== "object") return;
-            if (Array.isArray(obj)) { obj.forEach(sanitizeApiKeys); return; }
-            for (const key of Object.keys(obj as Record<string, unknown>)) {
-                if (key === "apiKey" || key === "api_key") {
-                    (obj as Record<string, unknown>)[key] = "sk-dummy";
-                } else {
-                    sanitizeApiKeys((obj as Record<string, unknown>)[key]);
+    private static async ensureAiProviderInstanceTargetsTable(): Promise<void> {
+        await DatabaseManager.execute(`
+            CREATE TABLE IF NOT EXISTS "ai_provider_instance_targets"
+            (
+                "providerInstanceId" INTEGER NOT NULL,
+                "purpose" TEXT NOT NULL,
+                "model" TEXT,
+                "baseUrl" TEXT,
+                "apiKey" TEXT,
+                "systemPromptAdditions" TEXT,
+                PRIMARY KEY ("providerInstanceId", "purpose")
+            )
+        `);
+    }
+
+    private static async migrateProviderConfigJsonToTargets(): Promise<void> {
+        const hasConfigJsonColumn = (await DatabaseManager.getTableColumns("ai_provider_instances")).has("configJson");
+
+        if (hasConfigJsonColumn) {
+            try {
+                const rows = await DatabaseManager.query<AiProviderInstanceDbRow & {configJson: string}>(`SELECT "id", "providerType", "configJson" FROM "ai_provider_instances" WHERE "configJson" IS NOT NULL AND "configJson" != '{}'`);
+
+                for (const row of rows) {
+                    let targets: AiProviderInstanceTarget[] = [];
+                    try {
+                        const parsed = JSON.parse(row.configJson);
+                        if (parsed?.targets && typeof parsed.targets === "object") {
+                            targets = Object.entries(parsed.targets)
+                                .filter(([, config]) => config && typeof config === "object")
+                                .map(([purpose, config]) => {
+                                    const c = config as Record<string, unknown>;
+                                    return {
+                                        providerInstanceId: row.id,
+                                        purpose,
+                                        model: typeof c.model === "string" ? c.model : null,
+                                        baseUrl: typeof c.baseUrl === "string" ? c.baseUrl : null,
+                                        apiKey: typeof c.apiKey === "string" ? c.apiKey : null,
+                                        systemPromptAdditions: typeof c.systemPromptAdditions === "string" ? c.systemPromptAdditions : null,
+                                    };
+                                });
+                        }
+                    } catch {
+                        // Invalid JSON, skip targets
+                    }
+
+                    if (targets.length > 0) {
+                        for (const target of targets) {
+                            await DatabaseManager.execute(
+                                `INSERT OR IGNORE INTO "ai_provider_instance_targets" ("providerInstanceId", "purpose", "model", "baseUrl", "apiKey", "systemPromptAdditions") VALUES (${DatabaseManager.placeholder(1)}, ${DatabaseManager.placeholder(2)}, ${DatabaseManager.placeholder(3)}, ${DatabaseManager.placeholder(4)}, ${DatabaseManager.placeholder(5)}, ${DatabaseManager.placeholder(6)})`,
+                                [target.providerInstanceId, target.purpose, target.model, target.baseUrl, target.apiKey, target.systemPromptAdditions],
+                            );
+                        }
+                    }
+
+                    // Set default maxConcurrentRequests based on provider type
+                    let defaultMaxConcurrent = 3;
+                    if (row.providerType === AiProvider.OLLAMA) defaultMaxConcurrent = 1;
+                    await DatabaseManager.execute(
+                        `UPDATE "ai_provider_instances" SET "maxConcurrentRequests" = ${DatabaseManager.placeholder(1)} WHERE "id" = ${DatabaseManager.placeholder(2)} AND "maxConcurrentRequests" IS NULL`,
+                        [defaultMaxConcurrent, row.id],
+                    );
+                }
+            } catch (error) {
+                if (!(error instanceof Error) || !/no such column: configJson|column .*configJson.* does not exist/i.test(error.message)) {
+                    throw error;
                 }
             }
         }
 
-        const targets: Partial<Record<AiRuntimePurpose, ProviderInstanceTargetConfig>> = {};
+        // Drop configJson column
+        try {
+            await DatabaseManager.execute(`ALTER TABLE "ai_provider_instances" DROP COLUMN "configJson"`);
+        } catch {
+            // SQLite may not support DROP COLUMN in older versions; ignore
+        }
+
+        // Ensure maxConcurrentRequests is NOT NULL
+        await DatabaseManager.execute(`UPDATE "ai_provider_instances" SET "maxConcurrentRequests" = 3 WHERE "maxConcurrentRequests" IS NULL`);
+    }
+
+    private static providerInstanceTargetsForSeed(provider: AiProvider): AiProviderInstanceTarget[] {
+        const targets: AiProviderInstanceTarget[] = [];
         const purposes: AiRuntimePurpose[] = [
-            "chat",
-            "vision",
-            "ocr",
-            "thinking",
-            "extendedThinking",
-            "tools",
-            "memoryCompress",
-            "toolRank",
-            "audio",
-            "documents",
-            "outputImages",
-            "speechToText",
-            "textToSpeech",
+            "chat", "vision", "ocr", "thinking", "extendedThinking",
+            "tools", "memoryCompress", "toolRank", "audio",
+            "documents", "outputImages", "speechToText", "textToSpeech",
         ];
 
         for (const purpose of purposes) {
             const target = resolveAiRuntimeTarget(provider, purpose);
-            targets[purpose] = {
+            targets.push({
+                providerInstanceId: 0, // will be set on insert
+                purpose,
                 model: target.model,
                 baseUrl: target.baseUrl,
                 apiKey: "sk-dummy",
                 systemPromptAdditions: target.systemPromptAdditions ?? null,
-            };
+            });
         }
 
-        const config: ProviderInstanceConfigJson = {targets};
-        sanitizeApiKeys(config);
-        return JSON.stringify(config);
+        return targets;
     }
 
     private static seedAiProviderInstances(): StoredAiProviderInstance[] {
@@ -2387,14 +2547,13 @@ export class DatabaseManager {
             sortOrder: index,
             isDefault: true,
             legacyKey: provider.toLowerCase(),
-            configJson: DatabaseManager.providerInstanceConfigForSeed(provider),
+            maxConcurrentRequests: provider === AiProvider.OLLAMA ? 1 : 3,
             createdAt: now,
             updatedAt: now,
-            tiers: provider === AiProvider.OPENAI || provider === AiProvider.OPENAI_COMPATIBLE
-                ? ["creator", "admin", "user"]
-                : provider === AiProvider.MISTRAL
-                    ? ["creator", "admin", "user"]
-                    : ["creator", "user"],
+            tiers: provider === AiProvider.OLLAMA
+                ? ["creator", "user"]
+                : ["creator", "admin", "user"],
+            targets: DatabaseManager.providerInstanceTargetsForSeed(provider),
         }));
     }
 
@@ -2403,7 +2562,7 @@ export class DatabaseManager {
         if ((rows[0]?.count ?? 0) > 0) return;
 
         const instances = DatabaseManager.seedAiProviderInstances();
-        const instanceRows = instances.map(({tiers, ...row}) => row);
+        const instanceRows = instances.map(({tiers, targets, ...row}) => row);
         const tierRows: AiProviderInstanceTierDbRow[] = instances.flatMap(instance => instance.tiers.map(tier => ({
             providerInstanceId: instance.id,
             tier,
@@ -2413,6 +2572,17 @@ export class DatabaseManager {
             await DatabaseManager.executeBulkUpsert(tx.execute, "ai_provider_instances", AI_PROVIDER_INSTANCE_COLUMNS, ["id"], instanceRows);
             if (tierRows.length) {
                 await DatabaseManager.executeBulkUpsert(tx.execute, "ai_provider_instance_tiers", AI_PROVIDER_INSTANCE_TIER_COLUMNS, ["providerInstanceId", "tier"], tierRows);
+            }
+            const targetRows = instances.flatMap(instance => instance.targets.map(target => ({
+                providerInstanceId: instance.id,
+                purpose: target.purpose,
+                model: target.model ?? null,
+                baseUrl: target.baseUrl ?? null,
+                apiKey: target.apiKey ?? null,
+                systemPromptAdditions: target.systemPromptAdditions ?? null,
+            })));
+            if (targetRows.length) {
+                await DatabaseManager.executeBulkUpsert(tx.execute, "ai_provider_instance_targets", AI_PROVIDER_INSTANCE_TARGET_COLUMNS, ["providerInstanceId", "purpose"], targetRows);
             }
         });
     }

@@ -7,6 +7,17 @@ import {skillContext} from "../skills/context.js";
 import {hydrateUserSkills} from "../skills/hydrate-user-skills.js";
 import {buildSkillToggleButton} from "../callback_commands/skill-toggle.js";
 
+function escapeHtml(text: string): string {
+    return text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+}
+
+function formatSkillDetailsHtml(title: string, description: string): string {
+    return `${title}\n\n<tg-spoiler>${escapeHtml(description)}</tg-spoiler>`;
+}
+
 export class Skill extends Command {
     override argsMode = "required" as const;
 
@@ -34,8 +45,8 @@ export class Skill extends Command {
             const toggleKeyboard = buildSkillToggleButton(userSkill.frontmatter.name, isActive, "user");
             await sendMessage({
                 message: msg,
-                text: `🔒 *${userSkill.frontmatter.name}* — твой персональный скилл.\n\n${userSkill.frontmatter.description}`,
-                parse_mode: "Markdown",
+                text: Environment.getSkillPersonalActivatedHtml(userSkill.frontmatter.name, userSkill.frontmatter.description),
+                parse_mode: "HTML",
                 reply_markup: toggleKeyboard,
             }).catch(logError);
             return;
@@ -77,8 +88,8 @@ export class Skill extends Command {
         const toggleKeyboard = buildSkillToggleButton(skill.frontmatter.name, true, "system");
         await sendMessage({
             message: msg,
-            text: Environment.getSkillActivatedText(skill.frontmatter.name, skill.frontmatter.description),
-            parse_mode: "Markdown",
+            text: Environment.getSkillActivatedHtml(skill.frontmatter.name, skill.frontmatter.description),
+            parse_mode: "HTML",
             reply_markup: toggleKeyboard,
         }).catch(logError);
     }

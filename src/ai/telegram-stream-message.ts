@@ -20,6 +20,7 @@ import {PIPELINE_ATTACHMENT_LIMIT_BYTES} from "./user-request-pipeline/types.js"
 import {escapeMarkdownV2Text, formatTelegramMarkdownV2, renderPlainTextMarkdownLite, TELEGRAM_MARKDOWN_V2_PARSE_MODE} from "../util/markdown-v2-renderer.js";
 import {TELEGRAM_CAPTION_LIMIT, TELEGRAM_RICH_TEXT_LIMIT, getTelegramTextLimit, truncateTelegramText} from "../common/telegram-message-limits.js";
 import type {BoundaryValue} from "../common/boundary-types.js";
+import {PSEUDO_TOOL_CALL_FALLBACK_TEXT, detectPseudoToolCallStart} from "./pseudo-tool-call-guard.js";
 
 const TELEGRAM_PHOTO_LIMIT_BYTES = 10 * 1024 * 1024;
 const EDIT_INTERVAL_MS = 4500;
@@ -68,6 +69,7 @@ export class TelegramStreamMessage {
     private readonly enqueueEdit = createQueuedFunction();
     private readonly toolExecutions: TelegramToolExecutionRecord[] = [];
     private readonly outputAttachments: TelegramOutputAttachmentRecord[] = [];
+    private pseudoToolCallSuppressed = false;
 
     constructor(
         private readonly sourceMessage: Message,
@@ -154,6 +156,7 @@ export class TelegramStreamMessage {
     }
 
     private visibleText(limit = this.telegramTextLimit): string {
+        this.suppressPseudoToolCallIfNeeded();
         const parts = [this.text, this.renderedStatus].filter(v => v && v.trim().length);
         let value = parts.join("\n\n").trim() || Environment.waitThinkText;
         return truncateTelegramText(value, limit);
@@ -296,13 +299,31 @@ export class TelegramStreamMessage {
 
     append(delta: string): void {
         if (this.cancelled) return;
+        if (this.pseudoToolCallSuppressed) return;
         if (!delta) return;
         this.text += delta;
+        this.suppressPseudoToolCallIfNeeded();
     }
 
     replaceText(text: string): void {
         if (this.cancelled) return;
+        this.pseudoToolCallSuppressed = false;
         this.text = text;
+        this.suppressPseudoToolCallIfNeeded();
+    }
+
+    private suppressPseudoToolCallIfNeeded(): string | null {
+        const toolName = detectPseudoToolCallStart(this.text);
+        if (!toolName) return null;
+
+        this.text = PSEUDO_TOOL_CALL_FALLBACK_TEXT;
+        this.pseudoToolCallSuppressed = true;
+        logger.warn("pseudo_tool_call_suppressed", {
+            requestId: this.cancelRequestId,
+            toolName,
+        });
+
+        return toolName;
     }
 
     getText(): string {

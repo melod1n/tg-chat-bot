@@ -23,6 +23,15 @@ export type AiProviderInstanceRuntimeConfig = {
     targets?: Partial<Record<AiRuntimePurpose, AiRuntimeTargetConfig>>;
 };
 
+export type AiProviderInstanceTarget = {
+    providerInstanceId: number;
+    purpose: string;
+    model?: string | null;
+    baseUrl?: string | null;
+    apiKey?: string | null;
+    systemPromptAdditions?: string | null;
+};
+
 const PURPOSE_SUFFIXES: Record<AiRuntimePurpose, string[]> = {
     chat: ["CHAT"],
     vision: ["VISION", "IMAGE"],

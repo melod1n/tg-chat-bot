@@ -494,6 +494,7 @@ export function buildSystemInstruction(
     return [
         config.useSystemPrompt ? getResponseLanguageInstruction(responseLanguage) : null,
         config.systemPrompt && config.useSystemPrompt ? config.systemPrompt : null,
+        "Never write tool calls as text. Use the tool/function call interface whenever you need an available tool.",
         additions?.trim() ? additions.trim() : null,
         memoryInstruction?.trim() ? memoryInstruction.trim() : null,
         includePythonToolPrompt ? pythonInterpreterToolPrompt : null,
@@ -911,7 +912,7 @@ export async function collectTextMessages(
     imageCount: number;
     conversationText: string;
 }> {
-    const includePythonToolPrompt = Environment.ENABLE_PYTHON_INTERPRETER && msg.from?.id === Environment.CREATOR_ID;
+    const includePythonToolPrompt = Environment.ENABLE_PYTHON_INTERPRETER && (msg.from?.id === Environment.CREATOR_ID || Environment.ENABLE_LOCAL_PYTHON_INTERPRETER_FOR_ALL);
     const snapshot = await buildConversationSnapshot(
         msg,
         textOverride,
@@ -1778,6 +1779,17 @@ export async function showOpenAiGeneratedImage(
 
 export function openAiResponseItemCallId(item: OpenAiResponseOutputItem & { id?: string }): string {
     return item.call_id ?? item.id ?? `openai_response_${Date.now()}`;
+}
+
+export function openAiPseudoFunctionCallItem(call: ToolCallData): OpenAiResponseOutputItem {
+    return {
+        type: "function_call",
+        id: call.id,
+        call_id: call.id,
+        name: call.name,
+        arguments: call.argumentsText,
+        status: "completed",
+    };
 }
 
 const CODE_INTERPRETER_CACHE_DIR = "code_interpreter";

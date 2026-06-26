@@ -14,22 +14,20 @@ import type {
 import {createOpenAiClient} from "./ai-runtime-target.js";
 import {aiLog, aiLogDuration, aiLogMessageIdentity, aiLogProviderTarget, aiLogToolCall} from "../logging/ai-logger.js";
 
-import {allToolSchemaNames, collectOpenAiResponseCodeInterpreterCalls, collectOpenAiResponseImages, collectOpenAiResponseText, handleCodeInterpreterOutputFiles, isDuplicateToolSuppressedResult, MAX_TOOL_ROUNDS, OPENAI_IMAGE_PARTIALS, openAiFamilyRuntimeConfig, openAiResponseItemCallId, safeJsonParseObject, showOpenAiGeneratedImage} from "./unified-ai-runner.shared.js";
+import {allToolSchemaNames, collectOpenAiResponseCodeInterpreterCalls, collectOpenAiResponseImages, collectOpenAiResponseText, handleCodeInterpreterOutputFiles, isDuplicateToolSuppressedResult, MAX_TOOL_ROUNDS, OPENAI_IMAGE_PARTIALS, openAiFamilyRuntimeConfig, openAiPseudoFunctionCallItem, openAiResponseItemCallId, safeJsonParseObject, showOpenAiGeneratedImage} from "./unified-ai-runner.shared.js";
 import type {AsyncIterableStream, OpenAiResponseLike, OpenAiResponseOutputItem, RuntimeConfigSnapshot, ToolCallData, ToolExecutionMemory} from "./unified-ai-runner.shared.js";
 import {executeToolBatchWithAdapter} from "./tool-batch-runner.js";
 import {decideToolLoopContinuation} from "./tool-loop-control.js";
 import {runToolLoopRounds} from "./tool-loop-runner.js";
 import {runSingleModelRequest} from "./model-call-stage.js";
-import {ensureToolsSelected} from "./tool-mappers.js";
-import {MANAGE_MEMORY_NAME} from "./tools/user-memory.js";
 import {logError} from "../util/utils.js";
 import {skillRegistry} from "../skills/registry.js";
 import type {AiDownloadedFile} from "./telegram-attachments.js";
 import {AiProvider} from "../model/ai-provider.js";
 import {getProviderAdapter} from "./provider-adapters.js";
-import {runToolRankStage} from "./tool-rank-stage.js";
 import {tryToUploadFiles} from "./openai-upload-files.js";
 import {buildOpenAiResponsesRequest} from "./openai-responses-request.js";
+import {PSEUDO_TOOL_CALL_FALLBACK_TEXT, detectPseudoToolCallStart, parsePseudoToolCall} from "./pseudo-tool-call-guard.js";
 
 export async function runOpenAi(
     provider: AiProvider,
@@ -86,34 +84,7 @@ export async function runOpenAi(
             onRound: async (round) => {
                 const roundStartedAt = Date.now();
                 aiLog("debug", "openai.round.start", {round, inputItems: responseInput.length, stream});
-                const rankResult = await runToolRankStage({
-                    provider,
-                    model: providerConfig.chatTarget.model,
-                    round,
-                    config,
-                    availableTools,
-                    messages,
-                    streamMessage,
-                    signal,
-                });
-                const filteredTools = rankResult.filteredTools;
-                const requestTools = preparedDocumentRag?.vectorStoreIds.length
-                    ? (() => {
-                        const tools = [...filteredTools];
-                        const hasFileSearch = allToolSchemaNames(tools).includes("file_search");
-                        if (!hasFileSearch) {
-                            const fileSearchTool = availableTools.find(tool => allToolSchemaNames([tool]).includes("file_search"));
-                            if (fileSearchTool) {
-                                tools.unshift(fileSearchTool);
-                            }
-                        }
-                        const withMemory = ensureToolsSelected(availableTools, tools, [MANAGE_MEMORY_NAME]);
-                        return withMemory.length ? withMemory : undefined;
-                    })()
-                    : (() => {
-                        const withMemory = ensureToolsSelected(availableTools, filteredTools, [MANAGE_MEMORY_NAME]);
-                        return withMemory.length ? withMemory : undefined;
-                    })();
+                const requestTools = availableTools.length ? availableTools : undefined;
 
                 if (!stream) {
                     const request = buildOpenAiResponsesRequest({
@@ -126,7 +97,6 @@ export async function runOpenAi(
                     }) as OpenAiResponseLike;
 
                     const responseText = collectOpenAiResponseText(response);
-                    streamMessage.append(responseText);
                     aiLog("debug", "openai.response.received", {
                         round,
                         duration: aiLogDuration(roundStartedAt),
@@ -166,18 +136,27 @@ export async function runOpenAi(
                     await handleCodeInterpreterOutputFiles(response as OpenAiResponseLike, streamMessage, sourceMessage, provider);
 
                     const calls = adapter.extractToolCalls(response);
-                    aiLog(calls.length ? "info" : "success", calls.length ? "openai.tool_calls" : "openai.run.done", {
+                    const pseudoCall = !calls.length ? parsePseudoToolCall(responseText, `pseudo_openai_${round}`) : null;
+                    const availablePseudoCall = pseudoCall && allToolSchemaNames(requestTools ?? []).includes(pseudoCall.name)
+                        ? pseudoCall
+                        : null;
+                    if (!availablePseudoCall) {
+                        streamMessage.append(responseText);
+                    }
+
+                    const effectiveCalls = availablePseudoCall ? [availablePseudoCall] : calls;
+                    aiLog(effectiveCalls.length ? "info" : "success", availablePseudoCall ? "openai.pseudo_tool_call" : calls.length ? "openai.tool_calls" : "openai.run.done", {
                         round,
-                        duration: calls.length ? aiLogDuration(roundStartedAt) : aiLogDuration(runnerStartedAt),
-                        calls: calls.map(call => ({
+                        duration: effectiveCalls.length ? aiLogDuration(roundStartedAt) : aiLogDuration(runnerStartedAt),
+                        calls: effectiveCalls.map(call => ({
                             id: call.id,
                             name: call.name,
                             arguments: safeJsonParseObject(call.argumentsText)
                         })),
                     });
-                    if (!calls.length) return {shouldContinue: false};
+                    if (!effectiveCalls.length) return {shouldContinue: false};
 
-                    const toolCalls = calls.map(call => ({
+                    const toolCalls = effectiveCalls.map(call => ({
                         id: call.id,
                         name: call.name,
                         argumentsText: call.argumentsText,
@@ -228,7 +207,7 @@ export async function runOpenAi(
                     const continuation = decideToolLoopContinuation({
                         round,
                         maxRounds: MAX_TOOL_ROUNDS,
-                        toolCalls: calls,
+                        toolCalls,
                     });
                     if (!continuation.continue && continuation.reason === "max_rounds_reached") {
                         aiLog("warn", "openai.tool_loop.max_rounds_reached", {
@@ -237,7 +216,8 @@ export async function runOpenAi(
                         });
                     }
 
-                    responseInput = [...responseInput, ...(response.output ?? []), ...toolOutputs];
+                    const responseOutputItems = availablePseudoCall ? [openAiPseudoFunctionCallItem(availablePseudoCall)] : (response.output ?? []);
+                    responseInput = [...responseInput, ...responseOutputItems, ...toolOutputs];
                     return {shouldContinue: true};
                 }
 
@@ -255,13 +235,25 @@ export async function runOpenAi(
                 aiLog("debug", "openai.stream.open", {round});
 
                 let localToolCalls: ToolCallData[] = [];
+                let roundText = "";
+                const preRoundText = streamMessage.getText();
+                let roundPseudoToolCallSuppressed = false;
                 for await (const event of response) {
                     if (signal.aborted) throw new Error("Aborted");
 
                     switch (event.type) {
-                        case "response.output_text.delta":
-                            streamMessage.append(adapter.extractTextDelta(event));
+                        case "response.output_text.delta": {
+                            const delta = adapter.extractTextDelta(event);
+                            roundText += delta;
+                            if (!roundPseudoToolCallSuppressed && detectPseudoToolCallStart(roundText)) {
+                                roundPseudoToolCallSuppressed = true;
+                                streamMessage.replaceText(preRoundText);
+                            }
+                            if (!roundPseudoToolCallSuppressed) {
+                                streamMessage.append(delta);
+                            }
                             break;
+                        }
                         case "response.image_generation_call.in_progress":
                             streamMessage.setStatus(Environment.startingImageGenText);
                             await streamMessage.flush();
@@ -400,18 +392,29 @@ export async function runOpenAi(
                 await handleCodeInterpreterOutputFiles(completedResponse, streamMessage, sourceMessage, provider);
 
                 const calls = adapter.extractToolCalls(completedResponse);
-                aiLog(calls.length ? "info" : "success", calls.length ? "openai.tool_calls" : "openai.run.done", {
+                const pseudoCall = !calls.length ? parsePseudoToolCall(roundText, `pseudo_openai_stream_${round}`) : null;
+                const availablePseudoCall = pseudoCall && allToolSchemaNames(requestTools ?? []).includes(pseudoCall.name)
+                    ? pseudoCall
+                    : null;
+                if (availablePseudoCall) {
+                    streamMessage.replaceText(preRoundText);
+                } else if (!calls.length && roundPseudoToolCallSuppressed) {
+                    streamMessage.replaceText(PSEUDO_TOOL_CALL_FALLBACK_TEXT);
+                }
+
+                const effectiveCalls = availablePseudoCall ? [availablePseudoCall] : calls;
+                aiLog(effectiveCalls.length ? "info" : "success", availablePseudoCall ? "openai.pseudo_tool_call" : calls.length ? "openai.tool_calls" : "openai.run.done", {
                     round,
-                    duration: calls.length ? aiLogDuration(roundStartedAt) : aiLogDuration(runnerStartedAt),
-                    calls: calls.map(call => ({
+                    duration: effectiveCalls.length ? aiLogDuration(roundStartedAt) : aiLogDuration(runnerStartedAt),
+                    calls: effectiveCalls.map(call => ({
                         id: call.id,
                         name: call.name,
                         arguments: safeJsonParseObject(call.argumentsText)
                     })),
                 });
-                if (!calls.length) return {shouldContinue: false};
+                if (!effectiveCalls.length) return {shouldContinue: false};
 
-                const toolCalls = calls.map(call => ({
+                const toolCalls = effectiveCalls.map(call => ({
                     id: call.id,
                     name: call.name,
                     argumentsText: call.argumentsText,
@@ -462,7 +465,7 @@ export async function runOpenAi(
                 const continuation = decideToolLoopContinuation({
                     round,
                     maxRounds: MAX_TOOL_ROUNDS,
-                    toolCalls: calls,
+                    toolCalls,
                 });
                 if (!continuation.continue && continuation.reason === "max_rounds_reached") {
                     aiLog("warn", "openai.tool_loop.max_rounds_reached", {
@@ -471,7 +474,8 @@ export async function runOpenAi(
                     });
                 }
 
-                responseInput = [...responseInput, ...(completedResponse.output ?? []), ...toolOutputs];
+                const responseOutputItems = availablePseudoCall ? [openAiPseudoFunctionCallItem(availablePseudoCall)] : (completedResponse.output ?? []);
+                responseInput = [...responseInput, ...responseOutputItems, ...toolOutputs];
                 return {shouldContinue: true};
             },
         });

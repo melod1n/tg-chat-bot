@@ -68,9 +68,7 @@ export async function prepareDocumentRag(
         case AiProvider.OPENAI_COMPATIBLE: {
             const openAi = createOpenAiClient(config.openAiCompatibleChatTarget);
             const prepared = await prepareOpenAiCompatibleDocumentRag(openAi, documents);
-            if (!prepared) {
-                throw new Error("OpenAI compatible document RAG preparation returned no context.");
-            }
+            if (!prepared) return undefined;
             return {
                 provider,
                 vectorStoreIds: prepared.vectorStoreIds,

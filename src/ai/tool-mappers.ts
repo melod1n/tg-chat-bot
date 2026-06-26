@@ -1,7 +1,6 @@
 import type {AiTool} from "./tool-types.js";
 import {AiProvider} from "../model/ai-provider.js";
 import {getTools} from "./tools/registry.js";
-import {PYTHON_INTERPRETER_TOOL_NAME} from "./tools/python-interpretator.js";
 import {toolSchemaNames} from "./tool-schema-utils.js";
 
 export type AiProviderName = "ollama" | "openai" | "openai-compatible" | "mistral";
@@ -10,10 +9,7 @@ export function getOllamaTools(forCreator?: boolean): AiTool[] {
     return getTools(forCreator);
 }
 
-const openAiForbiddenTools = [
-    // WEB_SEARCH_TOOL_NAME,
-    PYTHON_INTERPRETER_TOOL_NAME
-];
+const openAiForbiddenTools: string[] = [];
 
 function allowedOpenAiTool(tool: AiTool): boolean {
     return !openAiForbiddenTools.includes(tool.function.name);

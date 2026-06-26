@@ -18,7 +18,7 @@ import {persistRagArtifactAttachment} from "./rag-artifact-store.js";
 import {persistTranscriptArtifactAttachment} from "./transcript-artifact-store.js";
 import type {ToolRuntimeContext} from "./tools/runtime.js";
 import {recordPipelineFallback, recordRagRun} from "../common/ai-observability.js";
-import {appendTranscriptToChatMessages, collectTextMessages, initialStatus, providerName, stripAudioFromRunnerMessages, toolRuntimeContextFromDownloads, transcribeAudioIfNeeded, collectStoredReplyChainAttachments} from "./unified-ai-runner.shared.js";
+import {appendTranscriptToChatMessages, collectTextMessages, initialStatus, providerName, stripAudioFromRunnerMessages, toolRuntimeContextFromDownloads, transcribeAudioIfNeeded, collectStoredReplyChainAttachments, openAiFamilyRuntimeConfig} from "./unified-ai-runner.shared.js";
 import type {RuntimeConfigSnapshot, UnifiedRunOptions} from "./unified-ai-runner.shared.js";
 import {aiLog} from "../logging/ai-logger.js";
 import {isTranscribableAudioDownload} from "./speech-to-text.js";
@@ -27,6 +27,8 @@ import {skillRegistry} from "../skills/registry.js";
 import {hydrateUserSkills} from "../skills/hydrate-user-skills.js";
 import {personaContext, loadActivePersona, loadPersonaSettings} from "../personas/context.js";
 import {personaRegistry} from "../personas/registry.js";
+import {getProviderTools} from "./tool-mappers.js";
+import {allToolSchemaNames} from "./tool-schema-utils.js";
 
 export type PreparedUnifiedAiRequest = {
     chatMessages: Array<OpenAIChatMessage | MistralChatMessage | ChatMessage>;
@@ -60,6 +62,28 @@ function runtimeTargetFor(options: UnifiedRunOptions, config: RuntimeConfigSnaps
             : options.provider === AiProvider.OPENAI_COMPATIBLE
                 ? config.openAiCompatibleChatTarget
             : config.openAiChatTarget;
+}
+
+function requestAvailableToolNames(options: UnifiedRunOptions, config: RuntimeConfigSnapshot, downloads: readonly AiDownloadedFile[]): Set<string> {
+    const forCreator = options.msg.from?.id === Environment.CREATOR_ID;
+    const names = new Set(allToolSchemaNames(getProviderTools(options.provider, forCreator)));
+
+    if (options.provider === AiProvider.OPENAI || options.provider === AiProvider.OPENAI_COMPATIBLE) {
+        const providerConfig = openAiFamilyRuntimeConfig(options.provider, config);
+        if (providerConfig.enableCodeInterpreter) names.add("code_interpreter");
+        if (providerConfig.enableImageGeneration) names.add("image_generation");
+        if (providerConfig.enableWebSearch) names.add("web_search");
+        if (providerConfig.enableFileSearch && downloads.some(download => download.kind === "document")) names.add("file_search");
+    }
+
+    return names;
+}
+
+function availableDeclaredSkillTools(skillTools: readonly string[], availableToolNames: ReadonlySet<string>): string[] {
+    return skillTools
+        .map(toolName => toolName.trim())
+        .filter((toolName, index, tools) => toolName.length > 0 && tools.indexOf(toolName) === index)
+        .filter(toolName => availableToolNames.has(toolName));
 }
 
 function createAiRequestPipelineState(options: UnifiedRunOptions): UserRequestPipelineState {
@@ -170,6 +194,7 @@ export async function prepareUnifiedAiRequestPipeline(params: {
                     // Match skill triggers against user message for skill/tool gating
                     const userText = (collected.conversationText || options.text || "").toLowerCase();
                     const activeSkills = skillContext.getActive(userId);
+                    const availableToolNames = requestAvailableToolNames(options, config, replyChainDownloads);
                     const matchedToolNames: string[] = [];
                     const matchedNames: string[] = [];
                     for (const active of activeSkills) {
@@ -182,10 +207,13 @@ export async function prepareUnifiedAiRequestPipeline(params: {
                             : [];
                         const matches = triggers.length === 0 || triggers.some(trigger => userText.includes(trigger));
                         if (!matches) continue;
-                        matchedNames.push(active.skillName);
-                        if (skill.tools.length > 0) {
-                            matchedToolNames.push(...skill.tools);
+                        const declaredToolNames = skill.tools.map(toolName => toolName.trim()).filter(Boolean);
+                        if (declaredToolNames.length > 0) {
+                            const availableSkillTools = availableDeclaredSkillTools(declaredToolNames, availableToolNames);
+                            if (availableSkillTools.length === 0) continue;
+                            matchedToolNames.push(...availableSkillTools);
                         }
+                        matchedNames.push(active.skillName);
                     }
                     matchedSkillNames = [...new Set(matchedNames)];
                     prepared.toolContext.activeSkillToolNames = [...new Set(matchedToolNames)];

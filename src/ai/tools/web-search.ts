@@ -166,7 +166,7 @@ export const webSearchTool = {
 export const webSearchToolPrompt = [
     "Brave Search tool rules:",
     "- You have access to `web_search`.",
-    "- Use `web_search` when the user asks for current information, recent events, fresh prices, documentation lookup, source lookup, product info, news, public facts, or anything that may have changed.",
+    "- Use `web_search` when the user asks for current information, recent events, fresh non-market prices, documentation lookup, source lookup, product info, news, public facts, or anything that may have changed.",
     "- Use `web_search` for normal web search results.",
     "- Do not use `shell_execute` for web search.",
     "",

@@ -12,6 +12,7 @@ import {ImageHandleFallbackPolicy, ImageHandlePolicy, RateLimitFallbackPolicy} f
 import {ToolRankerFallbackPolicy} from "./policies.js";
 import type {ToolCallData} from "../ai/unified-ai-runner.js";
 import {PYTHON_INTERPRETER_TOOL_NAME} from "../ai/tools/python-interpretator.js";
+import {escapeHtml} from "../util/utils.js";
 import {Localization} from "./localization.js";
 import type {LocalizationParams} from "./localization.js";
 
@@ -221,6 +222,7 @@ const RuntimeEnvSchema = z.object({
     SEND_TIME_TOOK: optionalBooleanSchema,
 
     ENABLE_PYTHON_INTERPRETER: optionalBooleanSchema,
+    ENABLE_LOCAL_PYTHON_INTERPRETER_FOR_ALL: optionalBooleanSchema,
     DISABLE_LOCAL_TOOLS: optionalBooleanSchema,
     LOCAL_TOOL_ALLOWLIST: optionalStringSchema,
     LOCAL_TOOL_DENYLIST: optionalStringSchema,
@@ -240,14 +242,12 @@ const RuntimeEnvSchema = z.object({
     OLLAMA_RAG_MAX_ARCHIVE_FILES: positiveIntWithDefaultSchema(200),
     OLLAMA_RAG_MAX_ARCHIVE_BYTES: positiveIntWithDefaultSchema(50 * 1024 * 1024),
     OLLAMA_RAG_MAX_ARCHIVE_DEPTH: positiveIntWithDefaultSchema(2),
-    OLLAMA_MAX_CONCURRENT_REQUESTS: positiveIntWithDefaultSchema(1),
 
     MISTRAL_API_KEY: optionalStringSchema,
     MISTRAL_MODEL: stringWithDefaultSchema("mistral-tiny-latest"),
     MISTRAL_TRANSCRIPTION_MODEL: stringWithDefaultSchema("voxtral-mini-latest"),
     MISTRAL_TTS_MODEL: stringWithDefaultSchema("voxtral-mini-tts-latest"),
     MISTRAL_TTS_VOICE_ID: stringWithDefaultSchema("cb891218-482c-4392-9878-91e8d999d57a"),
-    MISTRAL_MAX_CONCURRENT_REQUESTS: positiveIntWithDefaultSchema(3),
 
     OPENAI_BASE_URL: optionalStringSchema,
     OPENAI_API_KEY: optionalStringSchema,
@@ -257,7 +257,6 @@ const RuntimeEnvSchema = z.object({
     OPENAI_TTS_MODEL: stringWithDefaultSchema("gpt-4o-mini-tts"),
     OPENAI_TTS_VOICE: stringWithDefaultSchema("alloy"),
     OPENAI_TTS_INSTRUCTIONS: optionalStringSchema,
-    OPENAI_MAX_CONCURRENT_REQUESTS: positiveIntWithDefaultSchema(3),
     OPENAI_ENABLE_FILE_SEARCH: booleanWithDefaultSchema(true),
     OPENAI_ENABLE_CODE_INTERPRETER: booleanWithDefaultSchema(true),
     OPENAI_ENABLE_IMAGE_GENERATION: booleanWithDefaultSchema(true),
@@ -271,7 +270,6 @@ const RuntimeEnvSchema = z.object({
     OPENAI_COMPATIBLE_TTS_MODEL: stringWithDefaultSchema("gpt-4o-mini-tts"),
     OPENAI_COMPATIBLE_TTS_VOICE: stringWithDefaultSchema("alloy"),
     OPENAI_COMPATIBLE_TTS_INSTRUCTIONS: optionalStringSchema,
-    OPENAI_COMPATIBLE_MAX_CONCURRENT_REQUESTS: positiveIntWithDefaultSchema(3),
     OPENAI_COMPATIBLE_ENABLE_FILE_SEARCH: booleanWithDefaultSchema(true),
     OPENAI_COMPATIBLE_ENABLE_CODE_INTERPRETER: booleanWithDefaultSchema(true),
     OPENAI_COMPATIBLE_ENABLE_IMAGE_GENERATION: booleanWithDefaultSchema(true),
@@ -341,6 +339,7 @@ export class Environment {
     static SEND_TIME_TOOK: boolean = false;
 
     static ENABLE_PYTHON_INTERPRETER: boolean = false;
+    static ENABLE_LOCAL_PYTHON_INTERPRETER_FOR_ALL: boolean = false;
     static DISABLE_LOCAL_TOOLS: boolean = false;
     static LOCAL_TOOL_ALLOWLIST?: string;
     static LOCAL_TOOL_DENYLIST?: string;
@@ -360,14 +359,12 @@ export class Environment {
     static OLLAMA_RAG_MAX_ARCHIVE_FILES: number = 0;
     static OLLAMA_RAG_MAX_ARCHIVE_BYTES: number = 0;
     static OLLAMA_RAG_MAX_ARCHIVE_DEPTH: number = 0;
-    static OLLAMA_MAX_CONCURRENT_REQUESTS: number = 0;
 
     static MISTRAL_API_KEY?: string;
     static MISTRAL_MODEL: string = "";
     static MISTRAL_TRANSCRIPTION_MODEL: string = "";
     static MISTRAL_TTS_MODEL: string = "";
     static MISTRAL_TTS_VOICE_ID: string = "";
-    static MISTRAL_MAX_CONCURRENT_REQUESTS: number = 0;
 
     static OPENAI_BASE_URL?: string;
     static OPENAI_API_KEY?: string;
@@ -377,7 +374,6 @@ export class Environment {
     static OPENAI_TTS_MODEL: string = "";
     static OPENAI_TTS_VOICE: string = "";
     static OPENAI_TTS_INSTRUCTIONS?: string;
-    static OPENAI_MAX_CONCURRENT_REQUESTS: number = 0;
     static OPENAI_ENABLE_FILE_SEARCH: boolean = true;
     static OPENAI_ENABLE_CODE_INTERPRETER: boolean = true;
     static OPENAI_ENABLE_IMAGE_GENERATION: boolean = true;
@@ -391,7 +387,6 @@ export class Environment {
     static OPENAI_COMPATIBLE_TTS_MODEL: string = "";
     static OPENAI_COMPATIBLE_TTS_VOICE: string = "";
     static OPENAI_COMPATIBLE_TTS_INSTRUCTIONS?: string;
-    static OPENAI_COMPATIBLE_MAX_CONCURRENT_REQUESTS: number = 0;
     static OPENAI_COMPATIBLE_ENABLE_FILE_SEARCH: boolean = true;
     static OPENAI_COMPATIBLE_ENABLE_CODE_INTERPRETER: boolean = true;
     static OPENAI_COMPATIBLE_ENABLE_IMAGE_GENERATION: boolean = true;
@@ -1860,6 +1855,24 @@ export class Environment {
         return this.text("getSkillActivatedText", "✅ Skill *{name}* activated.\n\n{description}", {name, description});
     }
 
+    static getSkillActivatedHtml(name: string, description: string): string {
+        const escapedName = escapeHtml(name);
+        const escapedDescription = escapeHtml(description);
+        return this.text("getSkillActivatedHtml", "✅ Skill <b>{name}</b> activated.\n\n<tg-spoiler>{description}</tg-spoiler>", {
+            name: escapedName,
+            description: escapedDescription,
+        });
+    }
+
+    static getSkillPersonalActivatedHtml(name: string, description: string): string {
+        const escapedName = escapeHtml(name);
+        const escapedDescription = escapeHtml(description);
+        return this.text("getSkillPersonalActivatedHtml", "🔒 <b>{name}</b> — твой персональный скилл.\n\n<tg-spoiler>{description}</tg-spoiler>", {
+            name: escapedName,
+            description: escapedDescription,
+        });
+    }
+
     static getSkillAlreadyActiveText(name: string): string {
         return this.text("getSkillAlreadyActiveText", "⚠️ Skill *{name}* is already active.", {name});
     }
@@ -1920,19 +1933,6 @@ export class Environment {
             localDate,
             localTime,
         });
-    }
-
-    static getAiProviderMaxConcurrentRequests(provider: AiProvider): number {
-        switch (provider) {
-            case AiProvider.OLLAMA:
-                return Environment.OLLAMA_MAX_CONCURRENT_REQUESTS;
-            case AiProvider.MISTRAL:
-                return Environment.MISTRAL_MAX_CONCURRENT_REQUESTS;
-            case AiProvider.OPENAI:
-                return Environment.OPENAI_MAX_CONCURRENT_REQUESTS;
-            case AiProvider.OPENAI_COMPATIBLE:
-                return Environment.OPENAI_COMPATIBLE_MAX_CONCURRENT_REQUESTS;
-        }
     }
 
     private static processEnvAsRecord(): EnvRecord {
@@ -2089,6 +2089,7 @@ export class Environment {
         Environment.SEND_TIME_TOOK = env.SEND_TIME_TOOK ?? false;
 
         Environment.ENABLE_PYTHON_INTERPRETER = env.ENABLE_PYTHON_INTERPRETER ?? false;
+        Environment.ENABLE_LOCAL_PYTHON_INTERPRETER_FOR_ALL = env.ENABLE_LOCAL_PYTHON_INTERPRETER_FOR_ALL ?? false;
         Environment.DISABLE_LOCAL_TOOLS = env.DISABLE_LOCAL_TOOLS ?? false;
         Environment.LOCAL_TOOL_ALLOWLIST = env.LOCAL_TOOL_ALLOWLIST;
         Environment.LOCAL_TOOL_DENYLIST = env.LOCAL_TOOL_DENYLIST;
@@ -2108,14 +2109,12 @@ export class Environment {
         Environment.OLLAMA_RAG_MAX_ARCHIVE_FILES = env.OLLAMA_RAG_MAX_ARCHIVE_FILES;
         Environment.OLLAMA_RAG_MAX_ARCHIVE_BYTES = env.OLLAMA_RAG_MAX_ARCHIVE_BYTES;
         Environment.OLLAMA_RAG_MAX_ARCHIVE_DEPTH = env.OLLAMA_RAG_MAX_ARCHIVE_DEPTH;
-        Environment.OLLAMA_MAX_CONCURRENT_REQUESTS = env.OLLAMA_MAX_CONCURRENT_REQUESTS;
 
         Environment.MISTRAL_API_KEY = env.MISTRAL_API_KEY;
         Environment.MISTRAL_MODEL = env.MISTRAL_MODEL;
         Environment.MISTRAL_TRANSCRIPTION_MODEL = env.MISTRAL_TRANSCRIPTION_MODEL;
         Environment.MISTRAL_TTS_MODEL = env.MISTRAL_TTS_MODEL;
         Environment.MISTRAL_TTS_VOICE_ID = env.MISTRAL_TTS_VOICE_ID;
-        Environment.MISTRAL_MAX_CONCURRENT_REQUESTS = env.MISTRAL_MAX_CONCURRENT_REQUESTS;
 
         Environment.OPENAI_BASE_URL = env.OPENAI_BASE_URL;
         Environment.OPENAI_API_KEY = env.OPENAI_API_KEY;
@@ -2125,7 +2124,6 @@ export class Environment {
         Environment.OPENAI_TTS_MODEL = env.OPENAI_TTS_MODEL;
         Environment.OPENAI_TTS_VOICE = env.OPENAI_TTS_VOICE;
         Environment.OPENAI_TTS_INSTRUCTIONS = env.OPENAI_TTS_INSTRUCTIONS;
-        Environment.OPENAI_MAX_CONCURRENT_REQUESTS = env.OPENAI_MAX_CONCURRENT_REQUESTS;
         Environment.OPENAI_ENABLE_FILE_SEARCH = env.OPENAI_ENABLE_FILE_SEARCH;
         Environment.OPENAI_ENABLE_CODE_INTERPRETER = env.OPENAI_ENABLE_CODE_INTERPRETER;
         Environment.OPENAI_ENABLE_IMAGE_GENERATION = env.OPENAI_ENABLE_IMAGE_GENERATION;
@@ -2139,7 +2137,6 @@ export class Environment {
         Environment.OPENAI_COMPATIBLE_TTS_MODEL = env.OPENAI_COMPATIBLE_TTS_MODEL;
         Environment.OPENAI_COMPATIBLE_TTS_VOICE = env.OPENAI_COMPATIBLE_TTS_VOICE;
         Environment.OPENAI_COMPATIBLE_TTS_INSTRUCTIONS = env.OPENAI_COMPATIBLE_TTS_INSTRUCTIONS;
-        Environment.OPENAI_COMPATIBLE_MAX_CONCURRENT_REQUESTS = env.OPENAI_COMPATIBLE_MAX_CONCURRENT_REQUESTS;
         Environment.OPENAI_COMPATIBLE_ENABLE_FILE_SEARCH = env.OPENAI_COMPATIBLE_ENABLE_FILE_SEARCH;
         Environment.OPENAI_COMPATIBLE_ENABLE_CODE_INTERPRETER = env.OPENAI_COMPATIBLE_ENABLE_CODE_INTERPRETER;
         Environment.OPENAI_COMPATIBLE_ENABLE_IMAGE_GENERATION = env.OPENAI_COMPATIBLE_ENABLE_IMAGE_GENERATION;

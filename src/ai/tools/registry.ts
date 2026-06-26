@@ -93,7 +93,12 @@ function getEnabledLocalToolSpecs(forCreator?: boolean): LocalToolSpec[] {
         }
 
         if (spec.creatorOnly && !forCreator) {
-            return false;
+            // Allow python interpreter for all users when ENABLE_LOCAL_PYTHON_INTERPRETER_FOR_ALL is set
+            if (spec.tool.function.name === pythonInterpreterTool.function.name && Environment.ENABLE_LOCAL_PYTHON_INTERPRETER_FOR_ALL) {
+                // skip — allow this tool for everyone
+            } else {
+                return false;
+            }
         }
 
         return true;

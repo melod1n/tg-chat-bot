@@ -1,5 +1,6 @@
 import {spawn} from "node:child_process";
-import {copyFile, lstat, mkdir, readdir, rm, writeFile} from "node:fs/promises";
+import {constants} from "node:fs";
+import {access, copyFile, lstat, mkdir, readdir, rm, writeFile} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type {AiTool} from "../tool-types.js";
@@ -161,6 +162,7 @@ const PYTHON_CODE_TEMPLATE = [
 export const pythonInterpreterToolPrompt = [
     "Python interpreter rules:",
     "- You have access to the `local_python_interpreter` tool for Python 3 code.",
+    "- When plotting charts or generating visualizations, call the actual tool; never print or send `local_python_interpreter({...})` or `local_python_interpreter{...}` as text.",
     "- Each Python run starts in a temporary workspace.",
     "- Incoming user files are always in `inputs/`.",
     "- Outgoing user-visible files must always be saved into `outputs/`.",
@@ -309,7 +311,7 @@ except Exception as e:
 const venvCreationLocks = new Map<string, Promise<string>>();
 
 function getSessionDir(userId: number): string {
-    return path.join(Environment.DATA_PATH, PYTHON_SESSIONS_DIR_NAME, String(userId));
+    return path.resolve(Environment.DATA_PATH, PYTHON_SESSIONS_DIR_NAME, String(userId));
 }
 
 async function ensureVenv(sessionDir: string, pythonBinary: string): Promise<string> {
@@ -331,36 +333,56 @@ async function ensureVenvInternal(sessionDir: string, pythonBinary: string): Pro
         ? path.join(venvDir, "Scripts", "python.exe")
         : path.join(venvDir, "bin", "python3");
 
+    if (await canRunExecutable(venvPython)) {
+        return venvPython;
+    }
+
+    await rm(venvDir, { recursive: true, force: true }).catch(() => {});
+
+    // Create venv
+    await mkdir(sessionDir, { recursive: true });
+    const result = await runProcess({
+        command: pythonBinary,
+        args: ["-m", "venv", "--system-site-packages", venvDir],
+        timeoutMs: 60000,
+        maxOutputChars: DEFAULT_MAX_OUTPUT_CHARS,
+        env: buildSafeEnv(sessionDir),
+    });
+    if (result.exitCode !== 0) {
+        throw new Error(`Failed to create venv: ${result.stderr}`);
+    }
+    if (!(await canRunExecutable(venvPython))) {
+        await rm(venvDir, { recursive: true, force: true }).catch(() => {});
+        throw new Error(`Failed to create venv: Python executable is not available at ${venvPython}.`);
+    }
+    // Install base packages
+    const pipResult = await runProcess({
+        command: venvPython,
+        args: ["-m", "pip", "install", "--quiet", ...PYTHON_BASE_PACKAGES],
+        timeoutMs: 120000,
+        maxOutputChars: DEFAULT_MAX_OUTPUT_CHARS,
+        env: buildSafeEnv(sessionDir),
+    });
+    if (pipResult.exitCode !== 0) {
+        logger.warn("venv.base_packages.failed", { stderr: pipResult.stderr });
+        // Delete broken venv so it gets recreated next time
+        await rm(venvDir, { recursive: true, force: true }).catch(() => {});
+        const pipError = pipResult.timedOut
+            ? "pip install timed out."
+            : pipResult.stderr.trim() || pipResult.stdout.trim() || `pip exited with code ${pipResult.exitCode}.`;
+        throw new Error(`Failed to install base Python packages: ${pipError}`);
+    }
+    return venvPython;
+}
+
+async function canRunExecutable(filePath: string): Promise<boolean> {
     try {
-        await lstat(venvPython);
-        return venvPython;
+        const info = await lstat(filePath);
+        if (!info.isFile() && !info.isSymbolicLink()) return false;
+        await access(filePath, process.platform === "win32" ? constants.F_OK : constants.X_OK);
+        return true;
     } catch {
-        // Create venv
-        await mkdir(sessionDir, { recursive: true });
-        const result = await runProcess({
-            command: pythonBinary,
-            args: ["-m", "venv", "--system-site-packages", venvDir],
-            timeoutMs: 60000,
-            maxOutputChars: DEFAULT_MAX_OUTPUT_CHARS,
-            env: buildSafeEnv(sessionDir),
-        });
-        if (result.exitCode !== 0) {
-            throw new Error(`Failed to create venv: ${result.stderr}`);
-        }
-        // Install base packages
-        const pipResult = await runProcess({
-            command: venvPython,
-            args: ["-m", "pip", "install", "--quiet", ...PYTHON_BASE_PACKAGES],
-            timeoutMs: 120000,
-            maxOutputChars: DEFAULT_MAX_OUTPUT_CHARS,
-            env: buildSafeEnv(sessionDir),
-        });
-        if (pipResult.exitCode !== 0) {
-            logger.warn("venv.base_packages.failed", { stderr: pipResult.stderr });
-            // Delete broken venv so it gets recreated next time
-            await rm(venvDir, { recursive: true, force: true }).catch(() => {});
-        }
-        return venvPython;
+        return false;
     }
 }
 
@@ -429,7 +451,7 @@ async function executePythonCode(
 
         const result = await runProcess({
             command: venvPython,
-            args: ["-I", "-B", "-S", runnerPath],
+            args: ["-I", "-B", runnerPath],
             input: args.stdin ?? "",
             cwd: workspaceDir,
             timeoutMs,
@@ -558,11 +580,11 @@ async function executePythonCode(
             error: errorToString(error instanceof Error ? error : String(error)),
         };
     } finally {
-        // Clean workspace (artifacts already copied to persistent storage)
+        /* Clean workspace (artifacts already copied to persistent storage)
         await rm(workspaceDir, {
             recursive: true,
             force: true,
-        });
+        });*/
     }
 }
 

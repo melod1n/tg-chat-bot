@@ -14,9 +14,6 @@ import {loadOllamaModel, unloadAllOllamaModels} from "./tools/utils.js";
 import {createOllamaClient} from "./ai-runtime-target.js";
 import {aiLog, aiLogDuration, aiLogMessageIdentity, aiLogProviderTarget, aiLogToolCall} from "../logging/ai-logger.js";
 import {getProviderAdapter} from "./provider-adapters.js";
-import {runToolRankStage} from "./tool-rank-stage.js";
-import {ensureToolsSelected} from "./tool-mappers.js";
-import {MANAGE_MEMORY_NAME} from "./tools/user-memory.js";
 
 import {allToolSchemaNames, dedupeToolCalls, DEFAULT_OLLAMA_CONTEXT_SIZE, isOllamaModelActive, isRecord, MAX_OLLAMA_CONTEXT_SIZE, MAX_TOOL_ROUNDS, MIN_OLLAMA_CONTEXT_SIZE, roundStatus, safeJsonParseObject} from "./unified-ai-runner.shared.js";
 import type {RuntimeConfigSnapshot, Think, ToolCallData, ToolExecutionMemory} from "./unified-ai-runner.shared.js";
@@ -31,6 +28,7 @@ import {getModelCapabilities} from "./provider-model-runtime.js";
 import {AiProvider} from "../model/ai-provider.js";
 import type {Message} from "typescript-telegram-bot-api";
 import {skillRegistry} from "../skills/registry.js";
+import {PSEUDO_TOOL_CALL_FALLBACK_TEXT, detectPseudoToolCallStart, parsePseudoToolCall} from "./pseudo-tool-call-guard.js";
 
 export async function runOllama(
     msg: Message,
@@ -192,21 +190,11 @@ export async function runOllama(
                 aiLog("debug", "ollama.tools.available", {
                     round,
                     tools: allToolSchemaNames(availableOllamaTools),
-                    rankerEnabled: !!config.ollamaToolRankerTarget,
+                    rankerEnabled: false,
+                    selectionMode: "skill_gating_only",
                 });
 
-                const rankResult = await runToolRankStage({
-                    provider: AiProvider.OLLAMA,
-                    model,
-                    round,
-                    config,
-                    availableTools: availableOllamaTools,
-                    messages,
-                    streamMessage,
-                    signal,
-                });
-
-                const filteredTools = [...new Set(ensureToolsSelected(availableOllamaTools, rankResult.filteredTools as Tool[], [MANAGE_MEMORY_NAME]) as Tool[])];
+                const filteredTools = [...new Set(availableOllamaTools)];
                 activeToolNames = filteredTools.map(t => t.function.name ?? "");
                 if (filteredTools.length > 0) {
                     request.tools = [...filteredTools];
@@ -234,7 +222,8 @@ export async function runOllama(
                     round,
                     tools: activeToolNames,
                     count: activeToolNames.length,
-                    usedRanker: rankResult.usedRanker,
+                    usedRanker: false,
+                    selectionMode: "skill_gating_only",
                 });
             }
 
@@ -264,8 +253,6 @@ export async function runOllama(
                 //     throw new Error("Ollama chat model returned tool-ranker JSON. Check that OLLAMA chat target and OLLAMA tools/ranker target are not mixed up.");
                 // }
 
-                streamMessage.append(responseText);
-
                 aiLog("debug", "ollama.response.received", {
                     round,
                     duration: aiLogDuration(roundStartedAt),
@@ -273,21 +260,33 @@ export async function runOllama(
                     nativeToolCallCount: nativeCalls.length,
                 });
 
-                if (!nativeCalls.length) {
+                const pseudoCall = !nativeCalls.length ? parsePseudoToolCall(responseText, `pseudo_ollama_${round}`) : null;
+                const availablePseudoCall = pseudoCall && activeToolNames.includes(pseudoCall.name)
+                    ? pseudoCall
+                    : null;
+
+                if (!nativeCalls.length && !availablePseudoCall) {
+                    streamMessage.append(responseText);
                     aiLog("success", "ollama.run.done", {round, duration: aiLogDuration(runnerStartedAt)});
                     return {shouldContinue: false};
                 }
 
-                const calls = adapter.extractToolCalls(message).length ? adapter.extractToolCalls(message) : nativeCalls;
+                if (!availablePseudoCall) {
+                    streamMessage.append(responseText);
+                }
 
-                aiLog("info", "ollama.tool_calls", {
+                const calls = availablePseudoCall
+                    ? [availablePseudoCall]
+                    : adapter.extractToolCalls(message).length ? adapter.extractToolCalls(message) : nativeCalls;
+
+                aiLog("info", availablePseudoCall ? "ollama.pseudo_tool_call" : "ollama.tool_calls", {
                     round,
                     calls: calls.map(aiLogToolCall),
                 });
 
                 messages.push({
                     role: "assistant",
-                    content: responseText,
+                    content: availablePseudoCall ? "" : responseText,
                     tool_calls: calls.map(c => ({
                         function: {
                             name: c.name,
@@ -338,7 +337,10 @@ export async function runOllama(
 
             aiLog("debug", "ollama.stream.open", {round});
             const calls: ToolCallData[] = [];
-            const roundTextStart = streamMessage.getText().length;
+            const preRoundText = streamMessage.getText();
+            const roundTextStart = preRoundText.length;
+            let rawRoundText = "";
+            let roundPseudoToolCallSuppressed = false;
             const abortOllamaResponse = () => response.abort?.();
             signal.addEventListener("abort", abortOllamaResponse, {once: true});
             if (signal.aborted) abortOllamaResponse();
@@ -372,8 +374,14 @@ export async function runOllama(
                         throw new Error("Aborted");
                     }
 
-                    if (!(chunk.message?.thinking && streamMessage.getStatus() !== Environment.reasoningText)) {
-                        streamMessage.append(adapter.extractTextDelta(chunk));
+                    const delta = adapter.extractTextDelta(chunk);
+                    rawRoundText += delta;
+                    if (!roundPseudoToolCallSuppressed && detectPseudoToolCallStart(rawRoundText)) {
+                        roundPseudoToolCallSuppressed = true;
+                        streamMessage.replaceText(preRoundText);
+                    }
+                    if (!roundPseudoToolCallSuppressed && !(chunk.message?.thinking && streamMessage.getStatus() !== Environment.reasoningText)) {
+                        streamMessage.append(delta);
                     }
 
                     calls.push(...adapter.extractStreamingToolCalls(chunk.message));
@@ -382,7 +390,7 @@ export async function runOllama(
                         aiLog("debug", "ollama.stream.done", {
                             round,
                             duration: aiLogDuration(roundStartedAt),
-                            textChars: streamMessage.getText().slice(roundTextStart).length,
+                            textChars: rawRoundText.length,
                             toolCallCount: calls.length,
                         });
                         await streamMessage.flush(streamMessage.regenerateKeyboard(), true);
@@ -403,6 +411,20 @@ export async function runOllama(
             //     throw new Error("Ollama chat model returned tool-ranker JSON. Check that OLLAMA chat target and OLLAMA tools/ranker target are not mixed up.");
             // }
 
+            let availablePseudoCall: ToolCallData | null = null;
+            if (!calls.length) {
+                const pseudoCall = parsePseudoToolCall(rawRoundText, `pseudo_ollama_stream_${round}`);
+                availablePseudoCall = pseudoCall && activeToolNames.includes(pseudoCall.name)
+                    ? pseudoCall
+                    : null;
+                if (availablePseudoCall) {
+                    streamMessage.replaceText(preRoundText);
+                    calls.push(availablePseudoCall);
+                } else if (roundPseudoToolCallSuppressed) {
+                    streamMessage.replaceText(PSEUDO_TOOL_CALL_FALLBACK_TEXT);
+                }
+            }
+
             if (!calls.length) {
                 aiLog("success", "ollama.run.done", {
                     round,
@@ -414,12 +436,12 @@ export async function runOllama(
 
             calls.splice(0, calls.length, ...dedupeToolCalls(calls));
 
-            aiLog("info", "ollama.tool_calls", {
+            aiLog("info", availablePseudoCall ? "ollama.pseudo_tool_call" : "ollama.tool_calls", {
                 round,
                 calls: calls.map(aiLogToolCall),
             });
 
-            const roundText = streamMessage.getText().slice(roundTextStart);
+            const roundText = availablePseudoCall ? "" : streamMessage.getText().slice(roundTextStart);
 
             messages.push({
                 role: "assistant",

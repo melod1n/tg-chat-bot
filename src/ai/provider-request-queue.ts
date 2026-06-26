@@ -1,4 +1,3 @@
-import {Environment} from "../common/environment.js";
 import type {AiProvider} from "../model/ai-provider.js";
 import {appLogger} from "../logging/logger.js";
 import type {BoundaryValue} from "../common/boundary-types.js";
@@ -9,6 +8,7 @@ export type AiRequestQueueTarget = {
     provider: AiProvider;
     model: string;
     baseUrl?: string;
+    maxConcurrentRequests?: number;
 };
 
 type QueueEntry = {
@@ -96,7 +96,7 @@ class AiProviderRequestQueue {
     }
 
     private maxActive(target: AiRequestQueueTarget): number {
-        return Math.max(1, Environment.getAiProviderMaxConcurrentRequests(target.provider));
+        return Math.max(1, target.maxConcurrentRequests ?? 3);
     }
 
     private normalizeBaseUrl(baseUrl: string | undefined): string {

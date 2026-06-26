@@ -4,7 +4,6 @@ import type {PipelineFallbackDecision} from "./user-request-pipeline/fallback-ex
 import {MANAGE_MEMORY_NAME} from "./tools/user-memory.js";
 
 const DEFAULT_TOOL_NAMES = [
-    "get_datetime",
     "get_financial_market_data",
     MANAGE_MEMORY_NAME,
 ];

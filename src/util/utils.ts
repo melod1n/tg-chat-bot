@@ -1552,15 +1552,6 @@ async function processProviderInstanceAdminReply(msg: Message): Promise<boolean>
         return true;
     }
 
-    if (prompt.field === "configJson") {
-        try {
-            JSON.parse(String(normalized));
-        } catch {
-            await replyToMessage({message: msg, text: "Invalid JSON."}).catch(logError);
-            return true;
-        }
-    }
-
     const update: Parameters<typeof DatabaseManager.updateAiProviderInstance>[1] = {};
     switch (prompt.field) {
         case "displayName":
@@ -1572,36 +1563,49 @@ async function processProviderInstanceAdminReply(msg: Message): Promise<boolean>
         case "legacyKey":
             update.legacyKey = normalized === null ? null : String(normalized);
             break;
-        case "configJson":
-            update.configJson = String(normalized);
-            break;
         case "baseUrl": {
-            // Store baseUrl inside configJson targets for all purposes
-            const existing = JSON.parse(instance.configJson ?? "{}");
-            if (!existing.targets) existing.targets = {};
-            for (const purpose of ["chat", "image", "embedding", "speech_to_text", "text_to_speech", "tool_ranking"]) {
-                if (!existing.targets[purpose]) existing.targets[purpose] = {};
-                existing.targets[purpose].baseUrl = normalized === null ? undefined : normalized;
-            }
-            update.configJson = JSON.stringify(existing);
+            // Update baseUrl for chat purpose in targets
+            const chatTarget = instance.targets.find(t => t.purpose === "chat");
+            const newTargets = instance.targets.filter(t => t.purpose !== "chat");
+            newTargets.push({
+                providerInstanceId: instance.id,
+                purpose: "chat",
+                model: chatTarget?.model ?? undefined,
+                baseUrl: normalized === null ? null : String(normalized),
+                apiKey: chatTarget?.apiKey ?? undefined,
+                systemPromptAdditions: chatTarget?.systemPromptAdditions ?? undefined,
+            });
+            update.targets = newTargets;
             break;
         }
         case "model": {
-            // Store model in configJson targets.chat.model
-            const existing = JSON.parse(instance.configJson ?? "{}");
-            if (!existing.targets) existing.targets = {};
-            if (!existing.targets.chat) existing.targets.chat = {};
-            existing.targets.chat.model = normalized as string;
-            update.configJson = JSON.stringify(existing);
+            // Update model for chat purpose in targets
+            const chatTarget = instance.targets.find(t => t.purpose === "chat");
+            const newTargets = instance.targets.filter(t => t.purpose !== "chat");
+            newTargets.push({
+                providerInstanceId: instance.id,
+                purpose: "chat",
+                model: String(normalized),
+                baseUrl: chatTarget?.baseUrl ?? undefined,
+                apiKey: chatTarget?.apiKey ?? undefined,
+                systemPromptAdditions: chatTarget?.systemPromptAdditions ?? undefined,
+            });
+            update.targets = newTargets;
             break;
         }
         case "apiKey": {
-            // Store apiKey in configJson targets.chat.apiKey
-            const existing = JSON.parse(instance.configJson ?? "{}");
-            if (!existing.targets) existing.targets = {};
-            if (!existing.targets.chat) existing.targets.chat = {};
-            existing.targets.chat.apiKey = normalized as string;
-            update.configJson = JSON.stringify(existing);
+            // Update apiKey for chat purpose in targets
+            const chatTarget = instance.targets.find(t => t.purpose === "chat");
+            const newTargets = instance.targets.filter(t => t.purpose !== "chat");
+            newTargets.push({
+                providerInstanceId: instance.id,
+                purpose: "chat",
+                model: chatTarget?.model ?? undefined,
+                baseUrl: chatTarget?.baseUrl ?? undefined,
+                apiKey: String(normalized),
+                systemPromptAdditions: chatTarget?.systemPromptAdditions ?? undefined,
+            });
+            update.targets = newTargets;
             break;
         }
     }

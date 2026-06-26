@@ -31,7 +31,7 @@ export type AiProviderInstanceDbRow = {
     sortOrder: number;
     isDefault: number;
     legacyKey: string | null;
-    configJson: string;
+    maxConcurrentRequests: number;
     createdAt: string;
     updatedAt: string;
 };
@@ -39,6 +39,15 @@ export type AiProviderInstanceDbRow = {
 export type AiProviderInstanceTierDbRow = {
     providerInstanceId: number;
     tier: string;
+};
+
+export type AiProviderInstanceTargetDbRow = {
+    providerInstanceId: number;
+    purpose: string;
+    model: string | null;
+    baseUrl: string | null;
+    apiKey: string | null;
+    systemPromptAdditions: string | null;
 };
 
 export type MessageDbRow = {

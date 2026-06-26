@@ -15,7 +15,6 @@ import type {MistralChatMessage} from "./mistral-chat-message.js";
 import type {ChatMessage} from "./chat-messages-types.js";
 import {allToolSchemaNames, providerName, snapshotModel} from "./unified-ai-runner.shared.js";
 import type {RuntimeConfigSnapshot, UnifiedRunOptions} from "./unified-ai-runner.shared.js";
-import {runToolRankStage} from "./tool-rank-stage.js";
 import {runOpenAi} from "./unified-ai-runner.openai.js";
 import {runOpenAiCompatible} from "./unified-ai-runner.openai-compatible.js";
 import {runOllama} from "./unified-ai-runner.ollama.js";
@@ -37,6 +36,7 @@ import {recordPipelineFallback, recordTtsRun} from "../common/ai-observability.j
 import {createOpenAiClient, resolveAiRuntimeTarget} from "./ai-runtime-target.js";
 import {resolveAiChatOnlyModeForUser, resolveAiProviderInstanceRuntimeConfigForProvider} from "../common/user-ai-settings.js";
 import {TELEGRAM_RICH_TEXT_LIMIT} from "../common/telegram-message-limits.js";
+import {PSEUDO_TOOL_CALL_FALLBACK_TEXT, detectPseudoToolCallStart} from "./pseudo-tool-call-guard.js";
 
 function nowIso(): string {
     return new Date().toISOString();
@@ -300,7 +300,7 @@ export async function runUnifiedAiResponsePipeline(params: {
     const fallbackNotifier = new PipelineFallbackNotifier(options.msg, options.responseLanguage);
     const adapter = getProviderAdapter(options.provider);
     let selectedToolNames: string[] = [];
-    let filteredTools: unknown[] = [];
+    let filteredTools: readonly unknown[] = [];
     let ttsStatus: "succeeded" | "skipped" | "failed" = "skipped";
 
     const stages: UserRequestPipelineStage[] = [
@@ -335,7 +335,6 @@ export async function runUnifiedAiResponsePipeline(params: {
                 const gatedToolNames = skillRegistry.getGatedToolNames();
                 if (gatedToolNames.size > 0 && activeSkillTools) {
                     const activeSet = new Set(activeSkillTools);
-                    const before = availableTools.length;
                     availableTools = availableTools.filter(tool => {
                         const names = allToolSchemaNames([tool]);
                         const isGated = names.some(name => gatedToolNames.has(name));
@@ -345,25 +344,24 @@ export async function runUnifiedAiResponsePipeline(params: {
 
                 }
 
-                const rankResult = await runToolRankStage({
+                selectedToolNames = allToolSchemaNames(availableTools);
+                filteredTools = availableTools;
+                const decision = {
+                    provider: options.provider,
+                    round: state.toolRankDecisions.length,
+                    availableTools: selectedToolNames,
+                    selectedTools: selectedToolNames,
+                    usedRanker: false,
+                };
+                state.toolRankDecisions.push(decision);
+                aiLog("info", "tool_rank.selected", {
                     provider: options.provider,
                     model: snapshotModel(options.provider, config),
-                    round: state.toolRankDecisions.length,
-                    config,
-                    availableTools,
-                    messages: prepared.chatMessages,
-                    streamMessage,
-                    signal: controller.signal,
-                });
-
-                selectedToolNames = rankResult.selectedToolNames;
-                filteredTools = rankResult.filteredTools;
-                state.toolRankDecisions.push({
-                    provider: options.provider,
-                    round: state.toolRankDecisions.length,
-                    availableTools: allToolSchemaNames(availableTools),
+                    availableTools: selectedToolNames,
                     selectedTools: selectedToolNames,
-                    usedRanker: rankResult.usedRanker,
+                    usedRanker: false,
+                    selectionMode: "skill_gating_only",
+                    rankerDisabled: true,
                 });
 
                 return {
@@ -371,9 +369,11 @@ export async function runUnifiedAiResponsePipeline(params: {
                     status: "succeeded",
                     details: {
                         selectedTools: selectedToolNames,
-                        usedRanker: rankResult.usedRanker,
-                        availableTools: allToolSchemaNames(availableTools),
-                        toolRankDecision: state.toolRankDecisions.at(-1),
+                        usedRanker: false,
+                        availableTools: selectedToolNames,
+                        selectionMode: "skill_gating_only",
+                        rankerDisabled: true,
+                        toolRankDecision: decision,
                     },
                 };
             },
@@ -451,6 +451,15 @@ export async function runUnifiedAiResponsePipeline(params: {
         {
             name: "output_size_gate",
             async run() {
+                const pseudoToolName = detectPseudoToolCallStart(streamMessage.getText());
+                if (pseudoToolName) {
+                    aiLog("warn", "response.pseudo_tool_call_guard", {
+                        requestId: options.requestId,
+                        toolName: pseudoToolName,
+                    });
+                    streamMessage.replaceText(PSEUDO_TOOL_CALL_FALLBACK_TEXT);
+                }
+
                 const originalChars = streamMessage.getText().length;
                 if (originalChars > TELEGRAM_RICH_TEXT_LIMIT) {
                     streamMessage.replaceText(streamMessage.getText().slice(0, TELEGRAM_RICH_TEXT_LIMIT - 3) + "...");
@@ -458,8 +467,9 @@ export async function runUnifiedAiResponsePipeline(params: {
 
                 return {
                     stage: "output_size_gate",
-                    status: originalChars > TELEGRAM_RICH_TEXT_LIMIT ? "fallback" : "succeeded",
+                    status: originalChars > TELEGRAM_RICH_TEXT_LIMIT || pseudoToolName ? "fallback" : "succeeded",
                     fallbackAction: originalChars > TELEGRAM_RICH_TEXT_LIMIT ? "notify_user" : undefined,
+                    details: pseudoToolName ? {pseudoToolCallSuppressed: pseudoToolName} : undefined,
                 };
             },
         },

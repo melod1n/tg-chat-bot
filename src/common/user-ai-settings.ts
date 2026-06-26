@@ -6,6 +6,7 @@ import type {StoredAiProviderInstance} from "../model/stored-ai-provider-instanc
 import {DatabaseManager} from "../db/database-manager.js";
 import {resolveAiRuntimeTarget} from "../ai/ai-runtime-target.js";
 import type {AiProviderInstanceRuntimeConfig} from "../ai/ai-runtime-target.js";
+import type {AiProviderInstanceTarget} from "../ai/ai-runtime-target.js";
 import {DEFAULT_LANGUAGE_CHOICE, Localization} from "./localization.js";
 import type {LanguageChoice} from "./localization.js";
 
@@ -136,22 +137,24 @@ function allowedProvidersForTier(tier: UserTier): readonly AiProvider[] {
     }
 }
 
-function parseProviderInstanceConfig(configJson: string | undefined): AiProviderInstanceRuntimeConfig | undefined {
-    if (!configJson) return undefined;
+function buildProviderInstanceRuntimeConfig(targets: AiProviderInstanceTarget[] | undefined): AiProviderInstanceRuntimeConfig | undefined {
+    if (!targets || targets.length === 0) return undefined;
 
-    try {
-        const parsed = JSON.parse(configJson) as unknown;
-        if (!parsed || typeof parsed !== "object") return undefined;
-        const record = parsed as {targets?: AiProviderInstanceRuntimeConfig["targets"]};
-        if (!record.targets || typeof record.targets !== "object") return undefined;
-        return {targets: record.targets};
-    } catch {
-        return undefined;
+    const runtimeTargets: AiProviderInstanceRuntimeConfig["targets"] = {};
+    for (const target of targets) {
+        const purpose = target.purpose as keyof NonNullable<AiProviderInstanceRuntimeConfig["targets"]>;
+        runtimeTargets[purpose] = {
+            model: target.model ?? undefined,
+            baseUrl: target.baseUrl ?? undefined,
+            apiKey: target.apiKey ?? undefined,
+            systemPromptAdditions: target.systemPromptAdditions ?? undefined,
+        };
     }
+    return {targets: runtimeTargets};
 }
 
 function providerInstanceRuntimeConfig(instance: StoredAiProviderInstance): AiProviderInstanceRuntimeConfig | undefined {
-    return parseProviderInstanceConfig(instance.configJson);
+    return buildProviderInstanceRuntimeConfig(instance.targets);
 }
 
 function providerInstanceDisplayText(instance: StoredAiProviderInstance): string {
@@ -661,7 +664,7 @@ export async function resolveEffectiveAiProviderInstanceForUser(userId: number |
 
 export async function resolveAiProviderInstanceRuntimeConfigForUser(userId: number | undefined): Promise<AiProviderInstanceRuntimeConfig | undefined> {
     const instance = await resolveEffectiveAiProviderInstanceForUser(userId);
-    return instance ? parseProviderInstanceConfig(instance.configJson) : undefined;
+    return instance ? buildProviderInstanceRuntimeConfig(instance.targets) : undefined;
 }
 
 export async function resolveAiProviderInstanceRuntimeConfigForProvider(userId: number | undefined, provider: AiProvider): Promise<AiProviderInstanceRuntimeConfig | undefined> {
@@ -672,7 +675,7 @@ export async function resolveAiProviderInstanceRuntimeConfigForProvider(userId: 
         ?? settings.availableProviderInstances.find(item => item.providerType === provider && item.isDefault)
         ?? settings.availableProviderInstances.find(item => item.providerType === provider);
 
-    return instance ? parseProviderInstanceConfig(instance.configJson) : undefined;
+    return instance ? buildProviderInstanceRuntimeConfig(instance.targets) : undefined;
 }
 
 export async function resolveAiResponseLanguageForUser(userId: number | undefined): Promise<UserAiResponseLanguage> {

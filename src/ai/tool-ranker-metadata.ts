@@ -54,8 +54,8 @@ export const TOOL_RANKER_TOOL_INFOS = {
     ),
     get_financial_market_data: tool(
         "get_financial_market_data",
-        "Get current market, price, currency, or ticker data.",
-        "Use ONLY for real current/recent stocks, crypto, fiat exchange rates, commodities, indices, futures, and market prices. Do NOT use for synthetic business numbers, custom datasets, or plotting arbitrary sales values.",
+        "Get current market, price, currency, crypto, or ticker data.",
+        "Use ONLY for explicit market/price/ticker/currency/crypto/commodity/index queries. Do NOT use for general internet lookup, documentation, product info, public facts, or anything that is not a market price or ticker.",
         [
             example("сколько сейчас BTC?", ["get_financial_market_data"]),
             example("курс USD/RUB", ["get_financial_market_data"]),
@@ -125,7 +125,7 @@ export const TOOL_RANKER_TOOL_INFOS = {
     local_python_interpreter: tool(
         "local_python_interpreter",
         "Execute local Python code for calculations, charting, visualization, and file generation.",
-        "Use for local Python execution, calculations, plotting charts from inline numeric data, visualizing provided values or series, generating diagrams from user-provided numbers, and local file/image generation.",
+        "Use for local Python execution, calculations, plotting charts from inline numeric data, visualizing provided values or series, generating diagrams from user-provided numbers, and local file/image generation. For charts, the assistant must call the actual tool, not print a textual local_python_interpreter({...}) or local_python_interpreter{...} call.",
         [
             example("выполни этот python код", ["local_python_interpreter"]),
             example("посчитай это питоном", ["local_python_interpreter"]),
@@ -158,8 +158,12 @@ export const TOOL_RANKER_TOOL_INFOS = {
     web_search: tool(
         "web_search",
         "Search the public web for current, recent, or external information.",
-        "Use only for current/recent/public online information, search, verification, links, documentation, comparisons, or external data.",
+        "Use for internet lookup, current/public/external information, documentation lookup, verification of public facts, links, comparisons, news, and general web search. Use when the assistant is unsure about an external factual claim, or when the user says 'в инете посмотри', 'проверь в интернете', or 'найди в сети'.",
         [
+            example("какая сейчас актуальная версия android?", ["web_search"]),
+            example("какая последняя версия Android?", ["web_search"]),
+            example("я не знаю, проверь в интернете", ["web_search"]),
+            example("найди документацию по Ktor", ["web_search"]),
             example("найди актуальную документацию OpenAI API", ["web_search"]),
             example("проверь, вышел ли Kotlin 2.3", ["web_search"]),
             example("какие сейчас цены на VPS?", ["web_search"]),
@@ -367,6 +371,7 @@ function buildRulesSection(availableToolNames: readonly string[]): string[] {
         "No markdown.",
         "No arguments.",
         "Use only tool names from Available tools.",
+        "Never write tool calls as text. Select tools by name only.",
         "If no tool is needed, return {\"toolNames\":[\"no_tool\"]}.",
         "Pick the smallest correct tool set.",
         "Prefer specialized tools over generic tools.",
@@ -375,7 +380,16 @@ function buildRulesSection(availableToolNames: readonly string[]): string[] {
     ];
 
     if (names.has("web_search")) {
-        rules.push("Do not use web_search just because you are unsure.");
+        rules.push("If web_search is available and the user asks for current, public, or external information, choose web_search.");
+        rules.push("If web_search is available and the assistant is unsure about an external factual claim, choose web_search.");
+        rules.push("Do not answer that you lack access to current information when web_search is available.");
+        rules.push("When the user asks to search the internet or verify current public information, choose web_search, not market data.");
+    } else {
+        rules.push("If web_search is unavailable and current/public/external information cannot be verified with another available specialized tool, choose no_tool so the assistant can honestly say it cannot verify.");
+    }
+
+    if (names.has("get_financial_market_data")) {
+        rules.push("Do not use get_financial_market_data for general internet lookup, documentation, product info, or public facts that are not market prices or tickers.");
     }
 
     if (names.has("manage_files")) {
